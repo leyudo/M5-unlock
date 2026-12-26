@@ -1,0 +1,11 @@
+# build output
+build/
+# local state, backups, generated unlock codes (must never be committed)
+state/
+*.bin
+*.hex
+backups/
+# editor / OS
+.DS_Store
+__pycache__/
+*.pyc
