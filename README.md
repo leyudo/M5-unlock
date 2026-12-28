@@ -1,6 +1,6 @@
 # M5 Unlock — 华为平板 M5（麒麟 960）免拆机 Bootloader 解锁工具
 
-面向 **HUAWEI MediaPad M5 8.4" LTE（SHT-AL09 / 麒麟 960 / hi3660）** 的免拆机 Bootloader 解锁研究与源码公开实现（MITNC-1.1，source-available）。通过 Android 9 的 CVE-2024-31317 在 `system_app` 域执行受控载荷，经 `hwfactoryinterface` HAL 写入 NVE[315] 与 OEMINFO[98]，再走官方 `fastboot oem unlock` 流程完成解锁。
+面向 **HUAWEI MediaPad M5 8.4"（SHT-AL09 LTE / SHT-W09 WiFi，麒麟 960 / hi3660）** 的免拆机 Bootloader 解锁研究与源码公开实现（MITNC-1.1，source-available）。通过 Android 9 的 CVE-2024-31317 在 `system_app` 域执行受控载荷，经 `hwfactoryinterface` HAL 写入 NVE[315] 与 OEMINFO[98]，再走官方 `fastboot oem unlock` 流程完成解锁。
 
 [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE) · [English README](README.en.md)
 
@@ -8,18 +8,16 @@
 
 ---
 
-## ⚠️ 当前状态（发布前请先读）
+## 当前状态
 
 | 项目 | 状态 |
 |---|---|
-| 端到端实测 | **2026-10-26 在 SHT-AL09 / HarmonyOS 2.0.0.230（C00E140R1P105）上成功**：`USER LockState: UNLOCKED`、`ro.boot.verifiedbootstate=orange`、`ro.boot.flash.locked=0` |
-| 本仓库代码 | **依据 2026-10-26 的实测记录重建**。原始研究时的设备端 dex 源码随临时目录清理已丢失；本仓库的 `android/M5Unlock.java` 按实测协议重写，已通过 `javac` + `d8` 编译，但**尚未在一台全新未解锁的同版本设备上二次端到端复核** |
-| 已在本机验证 | `scripts/m5-unlock.py`（纯 Python 跨平台主控，Windows/Linux/macOS 通用）：`preflight` 只读检测、`backup/plan/apply/rollback98/clean-settings/status` 全流程已用 mock adb/fastboot 离线跑通；`gen-code.py` 解锁码生成与 UTF-8 安全校验；`build_dex.py` 编译出 dex |
-| 尚未二次实测 | HAL 写入（NVE[315] / OEMINFO[98]）、`apply`、`unlock` 全流程；原实测设备在成功前曾执行过一些额外的 OEMINFO 试写（Method 3：67/104–107/143/93 等），本工具只保留反汇编证明必要且最小的两步（NVE[315] + OEMINFO[98]），**没有在完全干净的同版本设备上单独复核“只写这两步就够”** |
-| 支持范围 | 仅 SHT-AL09 实测；其他麒麟 960 机型（M5 10.8 / Mate 9 / P10 / 荣耀 9 等）和 EMUI 9.1 **未实测**，欢迎按 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) 帮跑只读检测 |
+| 端到端实测 | • **2026-10-26（SHT-AL09 / HarmonyOS 2.0.0.230 C00E140R1P105）**：作者真机端到端实测成功（`USER LockState: UNLOCKED`、`ro.boot.verifiedbootstate=orange`、`ro.boot.flash.locked=0`）<br>• **2026-12（SHT-W09 / HarmonyOS 2.0 原厂）**：社区在全新未解锁设备上直接使用本仓库成品（Windows 纯 Python 主控 + `prebuilt/m5unlock.dex`）一次解锁成功 |
+| 本仓库代码 | 依据 2026-10-26 实测记录重建的 `android/M5Unlock.java`（预编译为 `prebuilt/m5unlock.dex`）与 `scripts/m5-unlock.py` 已通过 2026-12 `SHT-W09` 全新设备端到端复核；反汇编得出的**最小两步写入（仅 `NVE[315]` + `OEMINFO[98]`）**与 Windows 原生流程均已真机验通 |
+| 支持范围 | M5 8.4"（`SHT-AL09` LTE 与 `SHT-W09` WiFi）HarmonyOS 2.0 原厂底座均已实测并加入默认放行白名单；EMUI 9.1 与其他麒麟 960 机型（M5 10.8 / Mate 9 / P10 / 荣耀 9 等）仍**未实测**，欢迎按 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) 帮跑只读检测 |
 | 明确不支持 | 麒麟 710 / 970 / 980；EMUI 10+ / HarmonyOS 3+ / Android 10+；任何已修复 CVE-2024-31317 的系统 |
 
-**请把本仓库视为“有完整实测记录、代码待二次复核”的测试版（beta）。** 如果你的设备不是 SHT-AL09 或不是 HarmonyOS 2.0.0.230 原厂底座，请先只跑只读检测，不要直接 `apply`。
+如果你的设备不是 M5 8.4" 或不是 HarmonyOS 2.0 原厂底座，请先只跑只读检测，不要直接 `apply`。
 
 ---
 
@@ -28,20 +26,21 @@
 | 设备 / 系统 | 状态 |
 |---|---|
 | SHT-AL09（M5 8.4" LTE），HarmonyOS 2.0.0.230 原厂底座 | ✅ 2026-10-26 端到端实测成功 |
-| SHT-AL09，EMUI 9.1 原厂底座 | ⚠️ 未实测（机制上同为 Android 9 / hi3660，但请先只读检测） |
+| SHT-W09（M5 8.4" WiFi），HarmonyOS 2.0 原厂底座 | ✅ 2026-12 社区端到端实测成功（Windows 原生流程） |
+| SHT-AL09 / SHT-W09，EMUI 9.1 原厂底座 | ⚠️ 未实测（机制上同为 Android 9 / hi3660，但请先只读检测） |
 | M5 10.8"（CMR-AL09 / CMR-W09 等），麒麟 960 | ⚠️ 未实测 |
 | Mate 9 / P10 / 荣耀 9（麒麟 960） | ⚠️ 未实测，分区布局可能不同 |
 | 麒麟 710 / 970 / 980 等非 hi3660 平台 | ❌ 不支持，脚本直接拦截 |
 | EMUI 10+ / HarmonyOS 3+ / Android 10+（SDK > 28） | ❌ 不支持，脚本直接拦截 |
 | 安全补丁日期 ≥ 2024-06 的系统 | ❌ 不支持，脚本直接拦截（CVE-2024-31317 可能已修复） |
 
-脚本对 `hi3660` + `SDK <= 28` + 补丁 < 2024-06 + 分区名检查通过 + `OEMINFO 95 == 0` 才放行；非 SHT-AL09 机型写入还必须显式加 `--allow-untested-write`。
+脚本对 `hi3660` + `SDK <= 28` + 补丁 < 2024-06 + 分区名检查通过 + `OEMINFO 95 == 0` 才放行；默认白名单自动放行原厂 `SHT-AL09` / `SHT-W09` + HarmonyOS 2.0，其余机型或 EMUI 9.1 需显式加 `--allow-untested`（backup）/ `--allow-untested-write`（apply）。
 
 ---
 
 ## 前置条件
 
-1. 设备是 **你自己的**，且是原厂 HarmonyOS 2.0.0.230（EMUI 9.1 属于未实测范围，见兼容性表；未实测系统/机型写入需额外 `--allow-untested-write`）或未 root、未刷第三方 ROM。
+1. 设备是 **你自己的**，且是原厂 HarmonyOS 2.0（已实测 `SHT-AL09 2.0.0.230` 与 `SHT-W09` HarmonyOS 2.0；EMUI 9.1 及其他机型属于未实测范围，见兼容性表；非白名单系统/机型写入需额外 `--allow-untested-write`），未 root、未刷第三方 ROM。
 2. 已开机进入系统，已开启 USB 调试并授权电脑（`adb devices` 显示 `device`）。
 3. **已退出华为账号并关闭“查找设备”**（`OEMINFO 95` 必须为 0）。
 4. 已接受**解锁会清空设备全部数据**（解锁流程本身会触发 `wipe_data`）。
@@ -238,7 +237,7 @@ CVE-2024-31317 触发后 `ZygoteProcess` 连接会 Broken pipe，每次开机只
 原厂值是非 UTF-8 的二进制摘要，HAL 的 `hidl_string` 文本通道读回时会抛 `IllegalArgumentException`。这是预期现象，详见 [docs/BACKUP.md](docs/BACKUP.md)。
 
 **Q：其他麒麟 960 机型能用吗？**
-机制上同平台可能通用，但目前只实测 SHT-AL09 / HOS 2.0.0.230。请先只读检测并反馈，写入需自行加 `--allow-untested-write` 并承担风险。
+机制上同平台可能通用，目前已实测 M5 8.4" 的 `SHT-AL09`（HarmonyOS 2.0.0.230）与 `SHT-W09`（HarmonyOS 2.0）。其他麒麟 960 机型或 EMUI 9.1 请先只读检测并反馈，写入需自行加 `--allow-untested-write` 并承担风险。
 
 **Q：会不会变砖？**
 正确按流程走，最坏情况是注入残留导致卡开机（有清理/恢复方案）或 OEMINFO 98 被改（可用备份 `rollback98` 恢复）。但任何解锁操作都有风险，请自行评估并先读 [docs/RECOVERY.md](docs/RECOVERY.md)。
@@ -250,6 +249,7 @@ CVE-2024-31317 触发后 `ZygoteProcess` 连接会 Broken pipe，每次开机只
 - CVE-2024-31317 公开研究与 `Anonymous941/zygote-injection-toolkit`（注入载荷格式参考）
 - 华为 `hwfactoryinterface` HAL 1.1 接口与 `liboeminfo_jni.so` 的静态分析结论
 - 2026-10-26 在 SHT-AL09 上的真机实测记录（本仓库文档已脱敏，不包含原设备解锁码、SHA-256、序列号或本地路径）
+- 2026-12 酷安社区用户对 `SHT-W09`（M5 8.4" WiFi / HarmonyOS 2.0）及 Windows 纯 Python 流程的端到端实机复核反馈
 
 ## 免责声明
 

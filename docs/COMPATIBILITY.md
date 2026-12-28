@@ -4,8 +4,9 @@
 
 | 机型 / 系统 | 平台 | 状态 | 说明 |
 |---|---|---|---|
-| **SHT-AL09（M5 8.4" LTE）** + HarmonyOS 2.0.0.230 原厂 | hi3660 | ✅ 端到端实测成功（2026-10-26） | 解锁码生成、注入、HAL 写 NVE[315]/OEMINFO[98]、`fastboot oem unlock` 全流程通过；当前仓库代码为按记录重建，待二次复核 |
-| SHT-AL09 + EMUI 9.1 原厂 | hi3660 | ⚠️ 未实测 | 机制同为 Android 9；请先跑 `preflight` / `backup --allow-untested` 并回报 |
+| **SHT-AL09（M5 8.4" LTE）** + HarmonyOS 2.0.0.230 原厂 | hi3660 | ✅ 端到端实测成功（2026-10-26） | 解锁码生成、注入、HAL 写 NVE[315]/OEMINFO[98]、`fastboot oem unlock` 全流程通过；重建版仓库代码与最小两步写入已由同系 `SHT-W09` 社区复核 |
+| **SHT-W09（M5 8.4" WiFi）** + HarmonyOS 2.0 原厂 | hi3660 | ✅ 社区端到端实测成功（2026-12） | 全新未解锁设备直接用本仓库 Windows 纯 Python 脚本 + `prebuilt/m5unlock.dex` 一次解锁成功；已纳入脚本默认白名单 |
+| SHT-AL09 / SHT-W09 + EMUI 9.1 原厂 | hi3660 | ⚠️ 未实测 | 机制同为 Android 9；请先跑 `preflight` / `backup --allow-untested` 并回报 |
 | M5 10.8"（CMR-AL09 / CMR-W09 等） | hi3660 | ⚠️ 未实测 | 同为麒麟 960，但分区大小/布局可能与 8.4" 不同 |
 | Mate 9 / P10 / 荣耀 9（麒麟 960） | hi3660 | ⚠️ 未实测 | 分区名、OEMINFO 布局、fastboot 版本可能不同，请只读检测 |
 | 麒麟 710（如荣耀 8X） | hi6260 等 | ❌ 不支持 | 平台不同，脚本按 `ro.board.platform != hi3660` 直接拦截 |
@@ -18,7 +19,7 @@
 
 `python3 scripts/m5-unlock.py preflight` 纯 adb 只读检查以下项目（不注入、不写设备）：
 
-1. `ro.product.device` / `ro.product.model` / `ro.build.display.id`：识别是否原厂 `SHT-AL09`（`HWSHT`）+ `2.0.0.230` 实测底座；EMUI 9.1 或其他版本会标为未实测（`UNTESTED_MODEL=1`）。
+1. `ro.product.device` / `ro.product.model` / `ro.build.display.id` / `hw_sc.build.platform.version`：识别是否原厂 M5 8.4"（`HWSHT` + `SHT-AL09` / `SHT-W09`）+ HarmonyOS 2.0 实测底座；EMUI 9.1 或其他机型/版本会标为未实测（`UNTESTED_MODEL=1`），需手动传 `--allow-untested` / `--allow-untested-write`。
 2. `ro.board.platform == hi3660`：只放行麒麟 960。
 3. `ro.build.version.sdk <= 28` 且 `ro.build.version.release` 主版本 <= 9：拦截 EMUI 10+ / HarmonyOS 3+ / Android 10+。
 4. `ro.build.version.security_patch < 2024-06-01`：补丁日期过新直接拒绝。**注意**：华为会 backport 安全补丁，补丁日期不是“漏洞存在”的充分条件；日期新不等于一定修了，日期旧也不保证没被厂商回移修复。真正的验证只有注入本身，所以其他机型默认只允许只读预检。

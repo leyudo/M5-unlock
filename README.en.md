@@ -1,6 +1,6 @@
 # M5 Unlock — Bootloader unlock for Huawei MediaPad M5 (Kirin 960)
 
-A no-disassembly Bootloader unlock research tool for **HUAWEI MediaPad M5 8.4" LTE (SHT-AL09 / Kirin 960 / hi3660)** on Android 9-based firmware. It uses CVE-2024-31317 to run a controlled payload in the `system_app` domain, writes NVE[315] and OEMINFO[98] through the vendor `hwfactoryinterface` HAL, and then uses the stock `fastboot oem unlock` flow.
+A no-disassembly Bootloader unlock research tool for **HUAWEI MediaPad M5 8.4" (SHT-AL09 LTE / SHT-W09 WiFi, Kirin 960 / hi3660)** on Android 9-based firmware. It uses CVE-2024-31317 to run a controlled payload in the `system_app` domain, writes NVE[315] and OEMINFO[98] through the vendor `hwfactoryinterface` HAL, and then uses the stock `fastboot oem unlock` flow.
 
 [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE) · [简体中文 README](README.md)
 
@@ -8,14 +8,14 @@ A no-disassembly Bootloader unlock research tool for **HUAWEI MediaPad M5 8.4" L
 
 ## Status
 
-- **End-to-end tested on 2026-10-26**: SHT-AL09, HarmonyOS 2.0.0.230 (C00E140R1P105) stock firmware. Result: `USER LockState: UNLOCKED`, `ro.boot.verifiedbootstate=orange`, `ro.boot.flash.locked=0`.
-- **This repository is a clean-room rewrite of the original research tooling** (the original temporary dex sources were lost). The device payload compiles with `javac` + `d8`, but has **not yet been re-validated end-to-end on a fresh locked device**.
-- Only SHT-AL09 / HarmonyOS 2.0.0.230 is tested. Other Kirin 960 devices (M5 10.8 / Mate 9 / P10 / Honor 9) and EMUI 9.1 are **untested** — please run the read-only preflight/backup first and report.
+- **End-to-end tested (author, 2026-10-26)**: SHT-AL09 (M5 8.4" LTE), HarmonyOS 2.0.0.230 (C00E140R1P105) stock firmware. Result: `USER LockState: UNLOCKED`, `ro.boot.verifiedbootstate=orange`, `ro.boot.flash.locked=0`.
+- **End-to-end community-verified (2026-12)**: SHT-W09 (M5 8.4" WiFi) on stock HarmonyOS 2.0 unlocked on the first try using this repository's clean-room `prebuilt/m5unlock.dex` and pure-Python `scripts/m5-unlock.py` on Windows — validating both the rebuilt codebase and the minimal two-step write (`NVE[315]` + `OEMINFO[98]`) on a fresh locked device.
+- **Scope**: M5 8.4" (`SHT-AL09` and `SHT-W09`) on stock HarmonyOS 2.0 are confirmed working and allowed by default in `scripts/m5-unlock.py`. Other Kirin 960 devices (M5 10.8 / Mate 9 / P10 / Honor 9) and EMUI 9.1 remain **untested** (requiring `--allow-untested` / `--allow-untested-write`) — please run the read-only preflight/backup first and report.
 - **Unsupported**: Kirin 710/970/980, EMUI 10+, HarmonyOS 3+, Android 10+ (SDK > 28), security patch >= 2024-06.
 
 ## Requirements
 
-- Your own device on stock HarmonyOS 2.0.0.230 or EMUI 9.1, not rooted, not modified.
+- Your own device on stock HarmonyOS 2.0 (`SHT-AL09 2.0.0.230` and `SHT-W09` HarmonyOS 2.0 tested; EMUI 9.1 is untested), not rooted, not modified.
 - USB debugging enabled and authorized.
 - Huawei account signed out and "Find My Phone" disabled (`OEMINFO 95 == 0`).
 - `adb`, `fastboot`, **Python 3.8+** (Windows/Linux/macOS; no Bash, WSL or Git Bash needed). A prebuilt device payload is included at `prebuilt/m5unlock.dex` (or download it from [Releases](https://github.com/leyudo/M5-unlock/releases) and verify its SHA-256). To rebuild after editing the Java source, run `python scripts/build_dex.py` (`javac` + Android SDK `d8`; set `JAVAC` / `D8` if needed).

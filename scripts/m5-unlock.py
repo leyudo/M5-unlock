@@ -612,13 +612,16 @@ def do_preflight():
             lines.append("partitions=ok")
         for p in ["boot", "recovery", "super"]:
             if p in partitions:
-                lines.append(f"[!] 检测到分区 {p}（SHT-AL09 原厂布局通常没有该分区，请确认机型）。")
+                lines.append(f"[!] 检测到分区 {p}（M5 8.4\" 原厂布局通常没有该分区，请确认机型）。")
 
-    if (device == "HWSHT" and model == "SHT-AL09"
-            and any("2.0.0.230" in v for v in (display, hw_display, base_ver))):
-        lines.append("tested_model=yes (SHT-AL09 / HWSHT, 端到端实测底座 HarmonyOS 2.0.0.230)")
+    is_hos2 = (
+        harmony.startswith("2.")
+        or any(re.search(r"(?:^|[^0-9])2\.0\.", v) for v in (display, hw_display, base_ver))
+    )
+    if device == "HWSHT" and model in ("SHT-AL09", "SHT-W09") and is_hos2:
+        lines.append(f"tested_model=yes ({model} / HWSHT, 端到端实测系列 HarmonyOS 2.0)")
     else:
-        lines.append("tested_model=no (仅原厂 SHT-AL09 / HWSHT + HarmonyOS 2.0.0.230 实测；其他版本/机型或非原厂系统属于未实测范围)")
+        lines.append("tested_model=no (仅原厂 SHT-AL09 / SHT-W09 + HarmonyOS 2.0 实测；EMUI 9.1 或其他机型/版本属于未实测范围)")
         untested = True
 
     if fail:
