@@ -737,15 +737,24 @@ def do_preflight():
         harmony.startswith("2.")
         or any(re.search(r"(?:^|[^0-9])2\.0\.", v) for v in (display, hw_display, base_ver))
     )
+    is_emui91 = (
+        emui.startswith("EmotionUI_9.1")
+        or any(re.search(r"(?:^|[^0-9])9\.1\.", v) for v in (display, hw_display, base_ver))
+    )
     if device == "HWSHT" and model in ("SHT-AL09", "SHT-W09") and is_hos2:
         lines.append(t(
             f"tested_model=yes ({model} / HWSHT, 端到端实测系列 HarmonyOS 2.0)",
             f"tested_model=yes ({model} / HWSHT, end-to-end tested on HarmonyOS 2.0)",
         ))
+    elif device == "HWCMR09" and model == "CMR-AL09" and is_emui91:
+        lines.append(t(
+            f"tested_model=yes ({model} / HWCMR09, 端到端实测 EMUI 9.1)",
+            f"tested_model=yes ({model} / HWCMR09, end-to-end tested on EMUI 9.1)",
+        ))
     else:
         lines.append(t(
-            "tested_model=no (仅原厂 SHT-AL09 / SHT-W09 + HarmonyOS 2.0 实测；EMUI 9.1 或其他机型/版本属于未实测范围)",
-            "tested_model=no (only stock SHT-AL09 / SHT-W09 on HarmonyOS 2.0 are tested; EMUI 9.1 or other models are untested)",
+            "tested_model=no (仅原厂 SHT-AL09 / SHT-W09 + HarmonyOS 2.0 及 CMR-AL09 + EMUI 9.1 实测；其余机型或版本属于未实测范围)",
+            "tested_model=no (only stock SHT-AL09 / SHT-W09 on HarmonyOS 2.0 and CMR-AL09 on EMUI 9.1 are tested; other models/versions are untested)",
         ))
         untested = True
 
@@ -1015,13 +1024,20 @@ def cmd_plan(args):
     print(f"  CODE   = {code}")
     print(f"  SHA256 = {sha}")
     nstatus = kv_get(bdir / "manifest.txt", "nve315_status")
+    v95status = kv_get(bdir / "manifest.txt", "oeminfo95_status")
     if nstatus != "OK":
         warn(t(
             "备份记录显示 NVE[315] 原值不可读；apply 时需要加 --accept-nve-unrecoverable。",
             "Backup shows stock NVE[315] is unreadable; pass --accept-nve-unrecoverable to `apply`.",
         ))
+    if v95status == "UNINITIALIZED":
+        warn(t(
+            "若 fastboot 屏幕已显示 FRP Unlock（如欧版 EMUI 9.1 打开 OEM 解锁后），建议 apply 优先加 --skip-oeminfo98（只写 NVE[315]）。",
+            "If fastboot already shows `FRP Unlock` (e.g. EU EMUI 9.1 with OEM unlocking enabled), prefer `apply --skip-oeminfo98` first (writes only NVE[315]).",
+        ))
     print()
-    info(t("下一步：apply（会写入 NVE[315] 与 OEMINFO[98]）", "Next step: `apply` (writes NVE[315] and OEMINFO[98])"))
+    info(t("下一步：apply（默认写入 NVE[315] 与 OEMINFO[98]；加 --skip-oeminfo98 时只写 NVE[315]）",
+           "Next step: `apply` (writes NVE[315] and OEMINFO[98], or NVE[315] only with --skip-oeminfo98)"))
     return 0
 
 

@@ -6,8 +6,8 @@
 |---|---|---|---|
 | **SHT-AL09（M5 8.4" LTE）** + HarmonyOS 2.0.0.230 原厂 | hi3660 | ✅ 端到端实测成功（2026-10-26） | 解锁码生成、注入、HAL 写 NVE[315]/OEMINFO[98]、`fastboot oem unlock` 全流程通过；重建版仓库代码与最小两步写入已由同系 `SHT-W09` 社区复核 |
 | **SHT-W09（M5 8.4" WiFi）** + HarmonyOS 2.0 原厂 | hi3660 | ✅ 社区端到端实测成功（2026-12） | 全新未解锁设备直接用本仓库 Windows 纯 Python 脚本 + `prebuilt/m5unlock.dex` 一次解锁成功；已纳入脚本默认白名单 |
-| SHT-AL09 / SHT-W09 + EMUI 9.1 原厂 | hi3660 | ⚠️ 未实测 | 机制同为 Android 9；请先跑 `preflight` / `backup --allow-untested` 并回报 |
-| M5 10.8"（CMR-AL09 / CMR-W09 等） | hi3660 | ⚠️ 未实测 | 同为麒麟 960，但分区大小/布局可能与 8.4" 不同 |
+| **CMR-AL09（M5 10.8" LTE）** + 欧版 C432 EMUI 9.1.0.343 原厂 | hi3660 | ✅ 社区端到端实测成功（2026-12，[#1](https://github.com/leyudo/M5-unlock/issues/1)） | 开发者选项开启 OEM 解锁后 fastboot 原生显示 `FRP Unlock`；Windows 端用 `--skip-oeminfo98`（零改动 `OEMINFO[98]`，仅写 `NVE[315]`）一次解锁成功；已纳入脚本默认白名单 |
+| SHT-AL09 / SHT-W09（EMUI 9.1）与 CMR-W09 等其他 M5 型号 | hi3660 | ⚠️ 未实测 | 机制同为 Android 9 / hi3660；请先跑 `preflight` / `backup --allow-untested` 并回报 |
 | Mate 9 / P10 / 荣耀 9（麒麟 960） | hi3660 | ⚠️ 未实测 | 分区名、OEMINFO 布局、fastboot 版本可能不同，请只读检测 |
 | 麒麟 710（如荣耀 8X） | hi6260 等 | ❌ 不支持 | 平台不同，脚本按 `ro.board.platform != hi3660` 直接拦截 |
 | 麒麟 970 / 980 等 | 非 hi3660 | ❌ 不支持 | 同上 |
@@ -19,7 +19,7 @@
 
 `python3 scripts/m5-unlock.py preflight` 纯 adb 只读检查以下项目（不注入、不写设备）：
 
-1. `ro.product.device` / `ro.product.model` / `ro.build.display.id` / `hw_sc.build.platform.version`：识别是否原厂 M5 8.4"（`HWSHT` + `SHT-AL09` / `SHT-W09`）+ HarmonyOS 2.0 实测底座；EMUI 9.1 或其他机型/版本会标为未实测（`UNTESTED_MODEL=1`），需手动传 `--allow-untested` / `--allow-untested-write`。
+1. `ro.product.device` / `ro.product.model` / `ro.build.display.id` / `ro.build.version.emui` / `hw_sc.build.platform.version`：识别是否已实测白名单底座——原厂 M5 8.4"（`HWSHT` + `SHT-AL09` / `SHT-W09`）+ HarmonyOS 2.0，或原厂 M5 10.8"（`HWCMR09` + `CMR-AL09`）+ EMUI 9.1；其余机型或版本会标为未实测（`UNTESTED_MODEL=1`），需手动传 `--allow-untested` / `--allow-untested-write`。
 2. `ro.board.platform == hi3660`：只放行麒麟 960。
 3. `ro.build.version.sdk <= 28` 且 `ro.build.version.release` 主版本 <= 9：拦截 EMUI 10+ / HarmonyOS 3+ / Android 10+。
 4. `ro.build.version.security_patch < 2024-06-01`：补丁日期过新直接拒绝。**注意**：华为会 backport 安全补丁，补丁日期不是“漏洞存在”的充分条件；日期新不等于一定修了，日期旧也不保证没被厂商回移修复。真正的验证只有注入本身，所以其他机型默认只允许只读预检。
@@ -29,7 +29,7 @@
 
 `backup` 阶段（设备端注入只读）还会强制检查：
 
-- `OEMINFO 95` 必须全零，否则中止并提示退出华为账号/关闭“查找设备”。
+- `OEMINFO 95` 必须全零，或经三重 HAL 核验确认为从未写入的空槽（`UNINITIALIZED`，常见于未启用查找设备的欧版 EMUI 9.1）；非零或通信异常均直接中止。
 - `OEMINFO 98` 必须能读到完整 512 字节。
 - `NVE[315]` 尝试读 32 字节；读不出（非 UTF-8）会明确记录为 `UNREADABLE`，不会假装备份成功。
 

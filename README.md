@@ -1,10 +1,10 @@
 # M5 Unlock — 华为平板 M5（麒麟 960）免拆机 Bootloader 解锁工具
 
-面向 **HUAWEI MediaPad M5 8.4"（SHT-AL09 LTE / SHT-W09 WiFi，麒麟 960 / hi3660）** 的免拆机 Bootloader 解锁研究与源码公开实现（MITNC-1.1，source-available）。通过 Android 9 的 CVE-2024-31317 在 `system_app` 域执行受控载荷，经 `hwfactoryinterface` HAL 写入 NVE[315] 与 OEMINFO[98]，再走官方 `fastboot oem unlock` 流程完成解锁。
+面向 **HUAWEI MediaPad M5 系列（8.4" SHT-AL09 / SHT-W09 与 10.8" CMR-AL09，麒麟 960 / hi3660）** 的免拆机 Bootloader 解锁研究与源码公开实现（MITNC-1.1，source-available）。通过 Android 9 的 CVE-2024-31317 在 `system_app` 域执行受控载荷，经 `hwfactoryinterface` HAL 写入 NVE[315]（以及必要时写入 OEMINFO[98]），再走官方 `fastboot oem unlock` 流程完成解锁。
 
 [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE) · [English README](README.en.md)
 
-> **本项目不是激活锁/账号锁绕过工具。** 写入前强制要求 `OEMINFO 95 == 0`（设备已退出华为账号并关闭“查找设备”），代码里没有任何写 OEMINFO 95 或绕过 FRP/账号锁的逻辑。设备必须是你自己的，解锁会清空全部用户数据。
+> **本项目不是激活锁/账号锁绕过工具。** 写入前强制要求 `OEMINFO 95 == 0`（设备已退出华为账号并关闭“查找设备”），或经三重 HAL 核验确认为从未写入的空槽（常见于未开启查找设备的欧版 EMUI 9.1），任何非零值或通信错误均硬拒绝；代码里没有任何写 OEMINFO 95 或绕过 FRP/账号锁的逻辑。设备必须是你自己的，解锁会清空全部用户数据。
 
 ---
 
@@ -12,12 +12,12 @@
 
 | 项目 | 状态 |
 |---|---|
-| 端到端实测 | • **2026-10-26（SHT-AL09 / HarmonyOS 2.0.0.230 C00E140R1P105）**：作者真机端到端实测成功（`USER LockState: UNLOCKED`、`ro.boot.verifiedbootstate=orange`、`ro.boot.flash.locked=0`）<br>• **2026-12（SHT-W09 / HarmonyOS 2.0 原厂）**：社区在全新未解锁设备上直接使用本仓库成品（Windows 纯 Python 主控 + `prebuilt/m5unlock.dex`）一次解锁成功 |
-| 本仓库代码 | 依据 2026-10-26 实测记录重建的 `android/M5Unlock.java`（预编译为 `prebuilt/m5unlock.dex`）与 `scripts/m5-unlock.py` 已通过 2026-12 `SHT-W09` 全新设备端到端复核；反汇编得出的**最小两步写入（仅 `NVE[315]` + `OEMINFO[98]`）**与 Windows 原生流程均已真机验通 |
-| 支持范围 | M5 8.4"（`SHT-AL09` LTE 与 `SHT-W09` WiFi）HarmonyOS 2.0 原厂底座均已实测并加入默认放行白名单；EMUI 9.1 与其他麒麟 960 机型（M5 10.8 / Mate 9 / P10 / 荣耀 9 等）仍**未实测**，欢迎按 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) 帮跑只读检测 |
+| 端到端实测 | • **2026-10-26（SHT-AL09 / HarmonyOS 2.0.0.230 C00E140R1P105）**：作者真机端到端实测成功（`USER LockState: UNLOCKED`、`ro.boot.verifiedbootstate=orange`、`ro.boot.flash.locked=0`）<br>• **2026-12（SHT-W09 / HarmonyOS 2.0 原厂）**：社区在全新未解锁设备上直接使用本仓库成品（Windows 纯 Python 主控 + `prebuilt/m5unlock.dex`）一次解锁成功<br>• **2026-12（CMR-AL09 / 欧版 C432 EMUI 9.1.0.343）**：社区在 Windows 端使用 `--skip-oeminfo98`（开启开发者选项 OEM 解锁后 fastboot 已原生显示 `FRP Unlock`，零改动 `OEMINFO 98`，仅写 `NVE[315]`）一次解锁成功（见 [#1](https://github.com/leyudo/M5-unlock/issues/1)） |
+| 本仓库代码 | 依据 2026-10-26 实测记录重建的 `android/M5Unlock.java`（预编译为 `prebuilt/m5unlock.dex`）与 `scripts/m5-unlock.py` 已在 HarmonyOS 2.0（`SHT-W09`）与 EMUI 9.1（`CMR-AL09`）全新设备上端到端复核；Windows 原生流程、最小两步写入与欧版 `--skip-oeminfo98` 单步写入均已真机验通 |
+| 支持范围 | M5 8.4"（`SHT-AL09` / `SHT-W09` + HarmonyOS 2.0）与 M5 10.8"（`CMR-AL09` + EMUI 9.1）已实测并加入默认放行白名单；其余机型或系统版本（如 `CMR-W09` / `SHT-*` EMUI 9.1 / Mate 9 / P10 / 荣耀 9 等）仍**未实测**，欢迎按 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) 帮跑只读检测 |
 | 明确不支持 | 麒麟 710 / 970 / 980；EMUI 10+ / HarmonyOS 3+ / Android 10+；任何已修复 CVE-2024-31317 的系统 |
 
-如果你的设备不是 M5 8.4" 或不是 HarmonyOS 2.0 原厂底座，请先只跑只读检测，不要直接 `apply`。
+如果你的设备不在已实测白名单中，请先只跑只读检测，不要直接 `apply`。
 
 ---
 
@@ -27,21 +27,21 @@
 |---|---|
 | SHT-AL09（M5 8.4" LTE），HarmonyOS 2.0.0.230 原厂底座 | ✅ 2026-10-26 端到端实测成功 |
 | SHT-W09（M5 8.4" WiFi），HarmonyOS 2.0 原厂底座 | ✅ 2026-12 社区端到端实测成功（Windows 原生流程） |
-| SHT-AL09 / SHT-W09，EMUI 9.1 原厂底座 | ⚠️ 未实测（机制上同为 Android 9 / hi3660，但请先只读检测） |
-| M5 10.8"（CMR-AL09 / CMR-W09 等），麒麟 960 | ⚠️ 未实测 |
+| CMR-AL09（M5 10.8" LTE），欧版 C432 EMUI 9.1.0.343 原厂底座 | ✅ 2026-12 社区端到端实测成功（Windows + `--skip-oeminfo98`） |
+| SHT-AL09 / SHT-W09（EMUI 9.1）与 CMR-W09 等其他 M5 型号 | ⚠️ 未实测（机制相同，请先只读检测） |
 | Mate 9 / P10 / 荣耀 9（麒麟 960） | ⚠️ 未实测，分区布局可能不同 |
 | 麒麟 710 / 970 / 980 等非 hi3660 平台 | ❌ 不支持，脚本直接拦截 |
 | EMUI 10+ / HarmonyOS 3+ / Android 10+（SDK > 28） | ❌ 不支持，脚本直接拦截 |
 | 安全补丁日期 ≥ 2024-06 的系统 | ❌ 不支持，脚本直接拦截（CVE-2024-31317 可能已修复） |
 
-脚本对 `hi3660` + `SDK <= 28` + 补丁 < 2024-06 + 分区名检查通过 + `OEMINFO 95 == 0` 才放行；默认白名单自动放行原厂 `SHT-AL09` / `SHT-W09` + HarmonyOS 2.0，其余机型或 EMUI 9.1 需显式加 `--allow-untested`（backup）/ `--allow-untested-write`（apply）。
+脚本对 `hi3660` + `SDK <= 28` + 补丁 < 2024-06 + 分区名检查通过 + `OEMINFO 95` 全零（或经三重核验的未初始化空槽）才放行；默认白名单自动放行原厂 `SHT-AL09` / `SHT-W09`（HarmonyOS 2.0）与 `CMR-AL09`（EMUI 9.1），其余机型或版本需显式加 `--allow-untested`（backup）/ `--allow-untested-write`（apply）。
 
 ---
 
 ## 前置条件
 
-1. 设备是 **你自己的**，且是原厂 HarmonyOS 2.0（已实测 `SHT-AL09 2.0.0.230` 与 `SHT-W09` HarmonyOS 2.0；EMUI 9.1 及其他机型属于未实测范围，见兼容性表；非白名单系统/机型写入需额外 `--allow-untested-write`），未 root、未刷第三方 ROM。
-2. 已开机进入系统，已开启 USB 调试并授权电脑（`adb devices` 显示 `device`）。
+1. 设备是 **你自己的**，且为原厂 Android 9 底座（已实测 `SHT-AL09` / `SHT-W09` HarmonyOS 2.0 与 `CMR-AL09` EMUI 9.1；其余机型或版本写入需额外 `--allow-untested-write`），未 root、未刷第三方 ROM。
+2. 已开机进入系统，已开启 USB 调试并授权电脑（`adb devices` 显示 `device`）；**若开发者选项中可见“OEM 解锁”（如欧版 EMUI 9.1），请先打开它**（开启后 fastboot 屏幕会原生显示 `FRP Unlock`，`apply` 时可直接加 `--skip-oeminfo98` 零改动 `OEMINFO 98`）。
 3. **已退出华为账号并关闭“查找设备”**（`OEMINFO 95` 必须为 0）。
 4. 已接受**解锁会清空设备全部数据**（解锁流程本身会触发 `wipe_data`）。
 5. 电脑有 `adb`、`fastboot`、**Python 3.8+**（Windows/Linux/macOS 均可，不需要 Bash / WSL / Git Bash）。设备端 `m5unlock.dex` 已随仓库放在 `prebuilt/m5unlock.dex`（也可从 [Releases](https://github.com/leyudo/M5-unlock/releases) 下载并核对 SHA-256）；如需修改 Java 源码后重编，用 `python scripts/build_dex.py`（需 JDK 与 Android SDK 的 `d8`，可用环境变量 `JAVAC` / `D8` 指定路径）。
@@ -71,6 +71,8 @@ python3 scripts/m5-unlock.py plan -s <设备序列号>
 
 # 5. 写入 NVE[315] 与 OEMINFO[98]（需交互输入 YES 确认）
 #    若 backup 时提示 NVE[315] 原值不可读，需要加 --accept-nve-unrecoverable
+#    若欧版 EMUI 9.1 已打开开发者选项“OEM 解锁”（fastboot 显示 FRP Unlock），
+#    可加 --skip-oeminfo98 仅写 NVE[315]，不改动 OEMINFO[98]
 python3 scripts/m5-unlock.py apply -s <设备序列号>
 
 # 6. 重启到 fastboot 并执行 fastboot oem unlock <解锁码>（屏幕弹窗需手动确认）
@@ -237,7 +239,7 @@ CVE-2024-31317 触发后 `ZygoteProcess` 连接会 Broken pipe，每次开机只
 原厂值是非 UTF-8 的二进制摘要，HAL 的 `hidl_string` 文本通道读回时会抛 `IllegalArgumentException`。这是预期现象，详见 [docs/BACKUP.md](docs/BACKUP.md)。
 
 **Q：其他麒麟 960 机型能用吗？**
-机制上同平台可能通用，目前已实测 M5 8.4" 的 `SHT-AL09`（HarmonyOS 2.0.0.230）与 `SHT-W09`（HarmonyOS 2.0）。其他麒麟 960 机型或 EMUI 9.1 请先只读检测并反馈，写入需自行加 `--allow-untested-write` 并承担风险。
+机制上同平台可能通用，目前已端到端实测 M5 8.4" 的 `SHT-AL09` / `SHT-W09`（HarmonyOS 2.0）以及 M5 10.8" 的 `CMR-AL09`（欧版 EMUI 9.1）。其他麒麟 960 机型或系统版本请先只读检测并反馈，写入需自行加 `--allow-untested-write` 并承担风险。
 
 **Q：会不会变砖？**
 正确按流程走，最坏情况是注入残留导致卡开机（有清理/恢复方案）或 OEMINFO 98 被改（可用备份 `rollback98` 恢复）。但任何解锁操作都有风险，请自行评估并先读 [docs/RECOVERY.md](docs/RECOVERY.md)。
