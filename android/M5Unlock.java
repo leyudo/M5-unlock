@@ -32,6 +32,7 @@
 
 import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -126,6 +127,24 @@ public class M5Unlock {
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
+    }
+
+    static String describeThrowable(Throwable t) {
+        if (t == null) return "null";
+        StringBuilder sb = new StringBuilder();
+        Throwable cur = t;
+        int depth = 0;
+        while (cur != null && depth < 5) {
+            if (depth > 0) sb.append(" -> ");
+            sb.append(cur.toString());
+            Throwable next = (cur instanceof InvocationTargetException)
+                    ? ((InvocationTargetException) cur).getTargetException()
+                    : cur.getCause();
+            if (next == cur) break;
+            cur = next;
+            depth++;
+        }
+        return sb.toString();
     }
 
     static boolean allZero(byte[] b) {
@@ -240,15 +259,21 @@ public class M5Unlock {
      */
     static byte[] readOeminfo(int idx, int expectLen) throws Exception {
         Throwable first = null;
+        StringBuilder diag = new StringBuilder();
         try {
             byte[] b = jniGetBytes(idx, expectLen);
             if (b != null && b.length > 0 && (expectLen <= 0 || b.length >= expectLen)) return b;
-            if (b != null && b.length > 0 && first == null) {
+            if (b == null) {
+                diag.append("jni=null");
+                first = new IllegalStateException("JNI getByteArrayFromOeminfo(" + idx + ") returned null");
+            } else {
+                diag.append("jni=len(").append(b.length).append("<").append(expectLen).append(")");
                 first = new IllegalStateException("JNI getByteArrayFromOeminfo(" + idx
                         + ") returned " + b.length + " bytes, expected >= " + expectLen);
             }
         } catch (Throwable t) {
             first = t;
+            diag.append("jni=").append(describeThrowable(t));
         }
         int[] secondArgs = new int[]{expectLen, 0};
         for (int second : secondArgs) {
@@ -271,16 +296,20 @@ public class M5Unlock {
                         System.arraycopy(raw, 0, out, 0, datalen);
                         return out;
                     }
+                    String msg = "hidl(" + second + ",h" + headerInts + "):status=" + status
+                            + ",ret=" + ret + ",datalen=" + datalen + ",rawlen=" + raw.length;
+                    diag.append("; ").append(msg);
                     if (first == null) {
-                        first = new IllegalStateException("oeminfo_Read(" + idx + ") status=" + status
-                                + " ret=" + ret + " datalen=" + datalen + " rawlen=" + raw.length);
+                        first = new IllegalStateException("oeminfo_Read(" + idx + ") " + msg);
                     }
                 } catch (Throwable t) {
+                    diag.append("; hidl(").append(second).append(",h").append(headerInts)
+                            .append(")=").append(describeThrowable(t));
                     if (first == null) first = t;
                 }
             }
         }
-        throw new IllegalStateException("readOeminfo(" + idx + ") failed: " + first, first);
+        throw new IllegalStateException("readOeminfo(" + idx + ") failed [" + diag + "]", first);
     }
 
     /*
@@ -373,13 +402,13 @@ public class M5Unlock {
             int rc = jniWriteBytes(98, 512, data512);
             out("OEMINFO98_JNI_RC=" + rc);
         } catch (Throwable t) {
-            out("OEMINFO98_JNI_ERROR=" + t);
+            out("OEMINFO98_JNI_ERROR=" + describeThrowable(t));
         }
         byte[] rb = null;
         try {
             rb = readOeminfo(98, 512);
         } catch (Throwable t) {
-            out("OEMINFO98_JNI_READBACK_ERROR=" + t);
+            out("OEMINFO98_JNI_READBACK_ERROR=" + describeThrowable(t));
         }
         if (rb != null && Arrays.equals(rb, data512)) return 1;
 
@@ -400,12 +429,12 @@ public class M5Unlock {
             }
             out("OEMINFO98_BINDER_STATUS=" + status + " ret=" + ret);
         } catch (Throwable t) {
-            out("OEMINFO98_BINDER_ERROR=" + t);
+            out("OEMINFO98_BINDER_ERROR=" + describeThrowable(t));
         }
         try {
             rb = readOeminfo(98, 512);
         } catch (Throwable t) {
-            out("OEMINFO98_BINDER_READBACK_ERROR=" + t);
+            out("OEMINFO98_BINDER_READBACK_ERROR=" + describeThrowable(t));
             return 0;
         }
         return (rb != null && Arrays.equals(rb, data512)) ? 1 : 0;
@@ -446,7 +475,7 @@ public class M5Unlock {
             out("OEMINFO95_LEN=" + b95.length);
             out("OEMINFO95_HEX=" + hex(b95));
         } catch (Throwable t) {
-            out("OEMINFO95_ERROR=" + t);
+            out("OEMINFO95_ERROR=" + describeThrowable(t));
         }
 
         try {
@@ -458,7 +487,7 @@ public class M5Unlock {
             out("OEMINFO98_SHA256=" + sha256Hex(b98));
             out("OEMINFO98_HEX=" + hex(b98));
         } catch (Throwable t) {
-            out("OEMINFO98_ERROR=" + t);
+            out("OEMINFO98_ERROR=" + describeThrowable(t));
         }
 
         try {
@@ -468,7 +497,7 @@ public class M5Unlock {
             out("NVE315_HEX=" + hex(n315));
         } catch (Throwable t) {
             out("NVE315_STATUS=UNREADABLE");
-            out("NVE315_ERROR=" + t);
+            out("NVE315_ERROR=" + describeThrowable(t));
         }
         out("RESULT=OK");
     }
