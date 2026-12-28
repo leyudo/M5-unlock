@@ -13,14 +13,18 @@
  * Commands:
  *   info                              print boot id / props / HAL availability
  *   readall                           read OEMINFO 95, OEMINFO 98, NVE 315 (read-only)
- *   write <sha256hex> <sha98> <nve315mode> [<nve315hex>]
- *                                     guarded write: NVE 315 + OEMINFO 98
- *   write98 <hex512>                  restore OEMINFO block 98 from backup
- *   write315 <hex64>                  write NVE 315 (only if data is valid UTF-8)
+ *   write <sha256hex> <sha98> <nve315mode> <nve315hex|-> [skip98] [allow_uninit95]
+ *                                     guarded write: NVE 315 (+ optional OEMINFO 98)
+ *   write98 <hex512> [allow_uninit95] restore OEMINFO block 98 from backup
+ *   write315 <hex64> [allow_uninit95] write NVE 315 (only if data is valid UTF-8)
  *
  * Safety rules baked into this payload:
- *   - OEMINFO 95 (Phone finder / Huawei account state) must be all zero
- *     before any write.  This payload has NO code path that writes block 95.
+ *   - OEMINFO 95 (Phone finder / Huawei account state) must be all zero, OR
+ *     explicitly verified as an uninitialized slot (getinfo(98) valid + block 98
+ *     readable, getinfo(95) == (0,-1,0), JNI 95 == null, HIDL read 95 == (0,-1))
+ *     when allow_uninit95 is requested by the host controller.  Any non-zero
+ *     value or HAL/read error is always rejected.  This payload has NO code path
+ *     that writes block 95.
  *   - OEMINFO 98 must still hash to the value recorded in the computer-side
  *     backup before it is modified.
  *   - NVE 315 must still match the backup (or be recorded as unreadable)
@@ -151,6 +155,26 @@ public class M5Unlock {
     static boolean allZero(byte[] b) {
         for (byte x : b) if (x != 0) return false;
         return true;
+    }
+
+    static boolean nveMatchesTarget(byte[] rb, byte[] target32) {
+        if (rb == null || target32 == null || target32.length != 32) return false;
+        if (Arrays.equals(rb, target32)) return true;
+        // Some EMUI 9.1 HAL implementations append a single trailing NUL byte (len=33).
+        if (rb.length == 33 && rb[32] == 0) {
+            for (int i = 0; i < 32; i++) {
+                if (rb[i] != target32[i]) return false;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    static boolean hasFlag(String[] a, int startIdx, String flag) {
+        for (int i = startIdx; i < a.length; i++) {
+            if (flag.equals(a[i])) return true;
+        }
+        return false;
     }
 
     /*
@@ -313,17 +337,34 @@ public class M5Unlock {
         throw new IllegalStateException("readOeminfo(" + idx + ") failed [" + diag + "]", first);
     }
 
+    static int[] oeminfoGetInfo(int idx) throws Exception {
+        Object req = newParcel();
+        Object rep = newParcel();
+        mWriteInterfaceToken.invoke(req, iface);
+        mWriteInt32.invoke(req, idx);
+        callTransact(TC_OEMINFO_GETINFO, req, rep);
+        int status = readInt(rep);
+        int a = readInt(rep);
+        int b = readInt(rep);
+        return new int[]{status, a, b};
+    }
+
+    static int[] hidlOeminfoReadStatusRet(int idx, int len) throws Exception {
+        Object req = newParcel();
+        Object rep = newParcel();
+        mWriteInterfaceToken.invoke(req, iface);
+        mWriteInt32.invoke(req, idx);
+        mWriteInt32.invoke(req, len);
+        callTransact(TC_OEMINFO_READ, req, rep);
+        int status = readInt(rep);
+        int ret = readInt(rep);
+        return new int[]{status, ret};
+    }
+
     static String oeminfoGetInfoDiag(int idx) {
         try {
-            Object req = newParcel();
-            Object rep = newParcel();
-            mWriteInterfaceToken.invoke(req, iface);
-            mWriteInt32.invoke(req, idx);
-            callTransact(TC_OEMINFO_GETINFO, req, rep);
-            int status = readInt(rep);
-            int a = readInt(rep);
-            int b = readInt(rep);
-            return "status=" + status + ",a=" + a + ",b=" + b;
+            int[] r = oeminfoGetInfo(idx);
+            return "status=" + r[0] + ",a=" + r[1] + ",b=" + r[2];
         } catch (Throwable t) {
             return describeThrowable(t);
         }
@@ -348,6 +389,60 @@ public class M5Unlock {
             }
         }
         return sb.toString();
+    }
+
+    static final class Oem95Check {
+        final String status; // ZERO, NONZERO, UNINITIALIZED, ERROR
+        final byte[] data;
+        final String error;
+        final String probe;
+
+        Oem95Check(String status, byte[] data, String error, String probe) {
+            this.status = status;
+            this.data = data;
+            this.error = error;
+            this.probe = probe;
+        }
+    }
+
+    /*
+     * Strictly classify OEMINFO block 95 (Phone finder / Huawei account lock state).
+     *   - ZERO          : block 95 exists and is all 0x00 bytes.
+     *   - NONZERO       : block 95 exists and has at least one non-zero byte (LOCKED).
+     *   - UNINITIALIZED : block 95 does not exist on this device AND all 3 checks prove
+     *                     the OEMINFO HAL is healthy rather than failing:
+     *                       1) getinfo(98) == (0, 0, >=1) and readOeminfo(98, 512) returns 512 bytes
+     *                       2) getinfo(95) == (0, -1, 0)
+     *                       3) jniGetBytes(95, 4) == null and HIDL read(95, 4) == (0, -1)
+     *   - ERROR         : anything else (always rejected on write paths).
+     */
+    static Oem95Check checkOeminfo95() {
+        try {
+            byte[] b95 = readOeminfo(95, 4);
+            if (b95.length > 0 && allZero(b95)) {
+                return new Oem95Check("ZERO", b95, null, null);
+            }
+            return new Oem95Check("NONZERO", b95, null, null);
+        } catch (Throwable readErr) {
+            String errStr = describeThrowable(readErr);
+            String probe = probeOeminfo95Diag();
+            try {
+                int[] info98 = oeminfoGetInfo(98);
+                int[] info95 = oeminfoGetInfo(95);
+                byte[] b98 = readOeminfo(98, 512);
+                byte[] j95 = jniGetBytes(95, 4);
+                int[] h95 = hidlOeminfoReadStatusRet(95, 4);
+                boolean halHealthy = info98[0] == 0 && info98[1] == 0 && info98[2] >= 1
+                        && b98 != null && b98.length == 512;
+                boolean slot95Absent = info95[0] == 0 && info95[1] == -1 && info95[2] == 0
+                        && j95 == null && h95[0] == 0 && h95[1] == -1;
+                if (halHealthy && slot95Absent) {
+                    return new Oem95Check("UNINITIALIZED", null, errStr, probe);
+                }
+            } catch (Throwable ignored) {
+            }
+            return new Oem95Check("ERROR", null, errStr, probe);
+        }
     }
 
     /*
@@ -508,13 +603,14 @@ public class M5Unlock {
         initHal();
         out("HAL_IFACE=" + iface);
 
-        try {
-            byte[] b95 = readOeminfo(95, 4);
-            out("OEMINFO95_LEN=" + b95.length);
-            out("OEMINFO95_HEX=" + hex(b95));
-        } catch (Throwable t) {
-            out("OEMINFO95_ERROR=" + describeThrowable(t));
-            out("OEMINFO95_PROBE=" + probeOeminfo95Diag());
+        Oem95Check c95 = checkOeminfo95();
+        out("OEMINFO95_STATUS=" + c95.status);
+        if (c95.data != null) {
+            out("OEMINFO95_LEN=" + c95.data.length);
+            out("OEMINFO95_HEX=" + hex(c95.data));
+        } else {
+            if (c95.error != null) out("OEMINFO95_ERROR=" + c95.error);
+            if (c95.probe != null) out("OEMINFO95_PROBE=" + c95.probe);
         }
 
         try {
@@ -542,20 +638,37 @@ public class M5Unlock {
     }
 
     // Every write path calls this first: Phone finder / Huawei account state
-    // must be all zero. There is no code path in this payload that writes
-    // OEMINFO block 95.
-    static boolean requireOeminfo95Zero() throws Exception {
-        byte[] b95 = readOeminfo(95, 4);
-        out("OEMINFO95_HEX=" + hex(b95));
-        if (b95.length == 0 || !allZero(b95)) {
+    // must be all zero, OR strictly verified as an uninitialized slot when
+    // explicitly authorized by the host backup check. There is no code path
+    // in this payload that writes OEMINFO block 95.
+    static boolean requireOeminfo95Safe(boolean allowUninitialized) {
+        Oem95Check c95 = checkOeminfo95();
+        out("OEMINFO95_STATUS=" + c95.status);
+        if ("ZERO".equals(c95.status)) {
+            out("OEMINFO95_HEX=" + hex(c95.data));
+            return true;
+        }
+        if ("NONZERO".equals(c95.status)) {
+            out("OEMINFO95_HEX=" + hex(c95.data));
             out("RESULT=FAIL reason=oeminfo95_nonzero_exit_huawei_account_first");
             return false;
         }
-        return true;
+        if ("UNINITIALIZED".equals(c95.status)) {
+            if (c95.probe != null) out("OEMINFO95_PROBE=" + c95.probe);
+            if (allowUninitialized) {
+                return true;
+            }
+            out("RESULT=FAIL reason=oeminfo95_uninitialized_not_allowed");
+            return false;
+        }
+        if (c95.error != null) out("OEMINFO95_ERROR=" + c95.error);
+        if (c95.probe != null) out("OEMINFO95_PROBE=" + c95.probe);
+        out("RESULT=FAIL reason=oeminfo95_read_error");
+        return false;
     }
 
     /*
-     * write <sha256hex(64)> <expected98sha256(64)> <nve315mode: unreadable|hex> [expected315hex(64)]
+     * write <sha256hex(64)> <expected98sha256(64)> <nve315mode: unreadable|hex> <expected315hex(64)|-> [skip98] [allow_uninit95]
      */
     static void cmdWrite(String[] a) throws Exception {
         if (a.length < 4) {
@@ -574,16 +687,18 @@ public class M5Unlock {
         String expect98sha = a[2].toLowerCase();
         String nveMode = a[3];
         String expect315hex = a.length > 4 ? a[4].toLowerCase() : "";
+        boolean skip98 = hasFlag(a, 5, "skip98");
+        boolean allowUninit95 = hasFlag(a, 5, "allow_uninit95");
 
         initHal();
         out("HAL_IFACE=" + iface);
 
-        // 1. Hard guard: Phone finder / Huawei account state must be zero.
-        if (!requireOeminfo95Zero()) {
+        // 1. Hard guard: Phone finder / Huawei account state must be zero (or strictly verified empty slot).
+        if (!requireOeminfo95Safe(allowUninit95)) {
             return;
         }
 
-        // 2. OEMINFO 98 must match the computer-side backup.
+        // 2. OEMINFO 98 must match the computer-side backup (even when skip98 is set, as a HAL sanity check).
         byte[] b98 = readOeminfo(98, 512);
         if (b98.length != 512) {
             out("RESULT=FAIL reason=oeminfo98_bad_len_" + b98.length);
@@ -598,16 +713,18 @@ public class M5Unlock {
 
         // 3. NVE 315 must match the backup (or the backup must say unreadable).
         //    Exception: if NVE 315 already equals the target (a previous run
-        //    wrote NVE and then failed at OEMINFO 98), allow resuming.
+        //    wrote NVE and skipped/failed at OEMINFO 98), allow resuming.
+        byte[] cur315Bytes = null;
         String cur315 = null;
         try {
-            byte[] cur = readNve(315, "USRKEY", 32);
-            cur315 = hex(cur);
+            cur315Bytes = readNve(315, "USRKEY", 32);
+            cur315 = hex(cur315Bytes);
+            out("NVE315_BEFORE_LEN=" + cur315Bytes.length);
             out("NVE315_BEFORE_HEX=" + cur315);
         } catch (Throwable t) {
             out("NVE315_BEFORE_UNREADABLE=" + t);
         }
-        boolean nveAlready = cur315 != null && cur315.equalsIgnoreCase(hex(target315));
+        boolean nveAlready = nveMatchesTarget(cur315Bytes, target315);
         if (nveAlready) {
             out("NVE315_ALREADY_TARGET=1");
         } else {
@@ -638,15 +755,23 @@ public class M5Unlock {
                 return;
             }
             byte[] rb315 = readNve(315, "USRKEY", 32);
-            if (!Arrays.equals(rb315, target315)) {
-                out("NVE315_READBACK_HEX=" + hex(rb315));
+            out("NVE315_READBACK_LEN=" + rb315.length);
+            out("NVE315_READBACK_HEX=" + hex(rb315));
+            if (!nveMatchesTarget(rb315, target315)) {
                 out("RESULT=FAIL reason=nve315_verify_failed");
                 return;
             }
         }
         out("NVE315_WRITE=OK");
 
-        // 5. Patch OEMINFO 98 bytes [0..3] to "FRP\0" while preserving bytes [4..511], then verify.
+        // 5. Optionally skip OEMINFO 98 (e.g. EU EMUI 9.1 already showing FRP Unlock).
+        if (skip98) {
+            out("OEMINFO98_WRITE=SKIPPED");
+            out("RESULT=OK");
+            return;
+        }
+
+        // 6. Patch OEMINFO 98 bytes [0..3] to "FRP\0" while preserving bytes [4..511], then verify.
         byte[] new98 = Arrays.copyOf(b98, b98.length);
         new98[0] = 'F';
         new98[1] = 'R';
@@ -681,8 +806,9 @@ public class M5Unlock {
             out("RESULT=FAIL reason=bad_len");
             return;
         }
+        boolean allowUninit95 = hasFlag(a, 2, "allow_uninit95");
         initHal();
-        if (!requireOeminfo95Zero()) {
+        if (!requireOeminfo95Safe(allowUninit95)) {
             return;
         }
         byte[] cur = readOeminfo(98, 512);
@@ -708,15 +834,17 @@ public class M5Unlock {
             out("RESULT=FAIL reason=not_utf8_safe");
             return;
         }
+        boolean allowUninit95 = hasFlag(a, 2, "allow_uninit95");
         initHal();
-        if (!requireOeminfo95Zero()) {
+        if (!requireOeminfo95Safe(allowUninit95)) {
             return;
         }
         int[] wrc = writeNve(315, "USRKEY", target);
         out("NVE315_WRITE_STATUS=" + wrc[0] + " ret=" + wrc[1]);
         byte[] rb = readNve(315, "USRKEY", 32);
+        out("NVE315_READBACK_LEN=" + rb.length);
         out("NVE315_READBACK_HEX=" + hex(rb));
-        if (!Arrays.equals(rb, target)) {
+        if (!nveMatchesTarget(rb, target)) {
             out("RESULT=FAIL reason=verify_failed");
             return;
         }

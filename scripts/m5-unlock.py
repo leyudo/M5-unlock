@@ -62,6 +62,7 @@ ASSUME_YES = False
 ALLOW_UNTESTED = False
 ALLOW_UNTESTED_WRITE = False
 ACCEPT_NVE_UNRECOVERABLE = False
+SKIP_OEMINFO98 = False
 UI_LANG = "en"
 
 
@@ -797,6 +798,7 @@ def cmd_backup(args):
     kv = parse_kv(out)
 
     hal_iface = kv.get("HAL_IFACE", "")
+    v95status = kv.get("OEMINFO95_STATUS", "")
     v95 = kv.get("OEMINFO95_HEX", "")
     v95probe = kv.get("OEMINFO95_PROBE", "")
     v98len = kv.get("OEMINFO98_LEN", "")
@@ -810,7 +812,28 @@ def cmd_backup(args):
     n315err = kv.get("NVE315_ERROR", "")
     boot_id = kv.get("BOOT_ID") or adb_out("shell", "cat", "/proc/sys/kernel/random/boot_id")
 
-    if not v95:
+    # Backward compatibility with older dex builds that omit OEMINFO95_STATUS.
+    if not v95status:
+        if v95:
+            v95status = "ZERO" if re.fullmatch(r"0+", v95) else "NONZERO"
+        else:
+            v95status = "ERROR"
+
+    if v95status == "NONZERO" or (v95 and not re.fullmatch(r"0+", v95)):
+        err(t(
+            f"OEMINFO 95 = {v95}（非 0）：设备仍处于“查找设备/华为账号”状态。",
+            f"OEMINFO 95 = {v95} (non-zero): Find My Phone / Huawei Account is still active.",
+        ))
+        err(t(
+            "请先在设备上退出华为账号并关闭“查找设备”，再重新运行 backup。",
+            "Sign out of your Huawei Account and turn off Find My Phone on the device, then re-run backup.",
+        ))
+        err(t(
+            "本工具不会、也不能绕过账号锁。",
+            "This tool does not and cannot bypass account / activation locks.",
+        ))
+        return 1
+    if v95status not in ("ZERO", "UNINITIALIZED"):
         err(t(
             f"读取 OEMINFO 95 失败：{kv.get('OEMINFO95_ERROR', '')}",
             f"Failed to read OEMINFO 95: {kv.get('OEMINFO95_ERROR', '')}",
@@ -830,19 +853,8 @@ def cmd_backup(args):
             "Verify HAL availability and retry (for untested models / EMUI 9.1, please share the diagnostic lines above).",
         ))
         return 1
-    if not re.fullmatch(r"0+", v95):
-        err(t(
-            f"OEMINFO 95 = {v95}（非 0）：设备仍处于“查找设备/华为账号”状态。",
-            f"OEMINFO 95 = {v95} (non-zero): Find My Phone / Huawei Account is still active.",
-        ))
-        err(t(
-            "请先在设备上退出华为账号并关闭“查找设备”，再重新运行 backup。",
-            "Sign out of your Huawei Account and turn off Find My Phone on the device, then re-run backup.",
-        ))
-        err(t(
-            "本工具不会、也不能绕过账号锁。",
-            "This tool does not and cannot bypass account / activation locks.",
-        ))
+    if v95status == "ZERO" and (not v95 or not re.fullmatch(r"0+", v95)):
+        err(t("OEMINFO 95 校验异常。已中止。", "Unexpected OEMINFO 95 data. Aborted."))
         return 1
     if v98len != "512" or len(v98hex) != 1024:
         err(t(
@@ -877,7 +889,10 @@ def cmd_backup(args):
     bdir = DEV_STATE / ("backup-" + datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S"))
     bdir.mkdir(parents=True, exist_ok=True)
     chmod_private(bdir, 0o700)
-    write_text_lf(bdir / "oeminfo95.hex", v95, 0o600)
+    if v95status == "ZERO":
+        write_text_lf(bdir / "oeminfo95.hex", v95, 0o600)
+    else:
+        write_text_lf(bdir / "oeminfo95.uninitialized", v95probe or "uninitialized", 0o600)
     with open(bdir / "oeminfo98.bin", "wb") as f:
         f.write(bytes.fromhex(v98hex))
     chmod_private(bdir / "oeminfo98.bin", 0o600)
@@ -898,7 +913,9 @@ def cmd_backup(args):
         f"platform={kv.get('PLATFORM', '')}",
         f"sdk={kv.get('SDK', '')}",
         f"display_id={kv.get('DISPLAY_ID', '')}",
+        f"oeminfo95_status={v95status}",
         f"oeminfo95_hex={v95}",
+        f"oeminfo95_probe={v95probe}",
         f"oeminfo98_len={v98len}",
         f"oeminfo98_sha256={v98sha}",
         f"nve315_status={n315status}",
@@ -910,8 +927,23 @@ def cmd_backup(args):
     write_text_lf(DEV_STATE / "latest_backup", bdir.name, 0o600)
 
     ok(t(f"备份完成：{bdir}", f"Backup complete: {bdir}"))
-    print(f"  OEMINFO 95   : {v95}")
-    print(f"  OEMINFO 98   : 512 bytes, sha256={v98sha}")
+    if v95status == "ZERO":
+        print(f"  OEMINFO 95   : {v95}")
+    else:
+        print(f"  OEMINFO 95   : UNINITIALIZED (verified empty slot; {v95probe})")
+        warn(t(
+            "OEMINFO 95 经核验为从未写入的空槽（常见于未开启华为“查找我的设备”的欧版 EMUI 9.1）。",
+            "OEMINFO 95 is a verified uninitialized slot (typical on EU EMUI 9.1 devices that never wrote Phone Finder state).",
+        ))
+        warn(t(
+            "继续 apply 前，请确认 fastboot 屏幕显示 FRP Unlock 且设备无华为账号/查找设备锁。",
+            "Before running `apply`, make sure fastboot shows `FRP Unlock` and no Huawei Account / Find My Phone lock is active.",
+        ))
+        warn(t(
+            "如果 fastboot 屏幕已经显示 FRP Unlock，建议 apply 时加 --skip-oeminfo98（只写 NVE[315]，不改 OEMINFO 98）。",
+            "If fastboot already shows `FRP Unlock`, prefer `apply --skip-oeminfo98` first (writes only NVE[315], leaving OEMINFO 98 untouched).",
+        ))
+    print(f"  OEMINFO 98   : 512 bytes, head4={v98head4 or v98hex[:8]}, sha256={v98sha}")
     if n315status == "OK":
         print(f"  NVE[315]     : 32 bytes, hex={n315hex}")
     else:
@@ -1002,14 +1034,22 @@ def cmd_apply(args):
     codefile = DEV_STATE / "code.txt"
     if not codefile.exists():
         die(t("未找到解锁码。请先运行 plan。", "No unlock code found. Run `plan` first."))
-    if (DEV_STATE / "apply.ok").exists():
-        first = (DEV_STATE / "apply.ok").read_text(encoding="utf-8", errors="replace").splitlines()
-        ok(t(
-            f"apply 已经完成过：{first[0] if first else ''}",
-            f"`apply` already completed: {first[0] if first else ''}",
-        ))
-        print(t("如需继续请运行 unlock。", "Run `unlock` to proceed."))
-        return 0
+    apply_ok_file = DEV_STATE / "apply.ok"
+    if apply_ok_file.exists():
+        prev_skipped98 = kv_get(apply_ok_file, "oeminfo98_skipped") == "1"
+        if prev_skipped98 and not SKIP_OEMINFO98:
+            info(t(
+                "上次 apply 仅写入了 NVE[315]（跳过了 OEMINFO 98）；本次将复用 NVE[315] 并补写 OEMINFO 98。",
+                "Previous `apply` wrote only NVE[315] (--skip-oeminfo98); resuming to patch OEMINFO 98 now.",
+            ))
+        else:
+            first = apply_ok_file.read_text(encoding="utf-8", errors="replace").splitlines()
+            ok(t(
+                f"apply 已经完成过：{first[0] if first else ''}",
+                f"`apply` already completed: {first[0] if first else ''}",
+            ))
+            print(t("如需继续请运行 unlock。", "Run `unlock` to proceed."))
+            return 0
 
     rc, report = run_preflight_saved()
     if rc == 2:
@@ -1023,6 +1063,15 @@ def cmd_apply(args):
         ))
 
     manifest = bdir / "manifest.txt"
+    v95status = kv_get(manifest, "oeminfo95_status")
+    v95hex = kv_get(manifest, "oeminfo95_hex")
+    if not v95status:
+        v95status = "ZERO" if (v95hex and re.fullmatch(r"0+", v95hex)) else "ERROR"
+    if v95status not in ("ZERO", "UNINITIALIZED"):
+        die(t(
+            f"备份中的 OEMINFO 95 状态异常（{v95status}），已中止。",
+            f"Backup has invalid OEMINFO 95 status ({v95status}); aborted.",
+        ))
     sha98 = kv_get(manifest, "oeminfo98_sha256")
     nstatus = kv_get(manifest, "nve315_status")
     nhex = kv_get(manifest, "nve315_hex")
@@ -1080,27 +1129,46 @@ def cmd_apply(args):
     print(f"{t('设备          ', 'Device        ')}: {HW_SERIAL} ({prop('ro.product.model')} / {prop('ro.build.display.id')})")
     print(f"{t('解锁码        ', 'Unlock code   ')}: {code}")
     print(f"{t('NVE[315] 目标 ', 'NVE[315] new  ')}: {sha}")
+    if v95status == "UNINITIALIZED":
+        print(f"OEMINFO[95]   : {t('未初始化空槽（已核验；请确认 fastboot 屏幕显示 FRP Unlock 且无账号锁）', 'UNINITIALIZED (verified empty slot; confirm fastboot shows FRP Unlock)')}")
     print(f"OEMINFO[98]   : {t('原', 'orig')} sha256={sha98}")
-    print(t(
-        "                将写入 FRP\\0 到前 4 字节，后 508 字节保持原样（512 字节）",
-        "                will patch first 4 bytes to FRP\\0, keeping remaining 508 bytes intact",
-    ))
+    if SKIP_OEMINFO98:
+        print(t(
+            "                跳过写入（--skip-oeminfo98：仅校验原值哈希，不修改 oeminfo 分区）",
+            "                SKIP WRITE (--skip-oeminfo98: verify backup hash only, leave oeminfo untouched)",
+        ))
+    else:
+        print(t(
+            "                将写入 FRP\\0 到前 4 字节，后 508 字节保持原样（512 字节）",
+            "                will patch first 4 bytes to FRP\\0, keeping remaining 508 bytes intact",
+        ))
     if nve_mode == "unreadable":
         print(f"{t('NVE[315] 原值 ', 'NVE[315] orig ')}: {t('不可读（已接受不可恢复）', 'unreadable (accepted as unrecoverable)')}")
     else:
         print(f"{t('NVE[315] 原值 ', 'NVE[315] orig ')}: {nve_arg}")
     print("==========================================")
-    print(t(
-        "注意：解锁成功后会清空设备数据；此步骤只改 NVE[315] 与 OEMINFO[98]。",
-        "Note: unlocking later will wipe all user data; this step only writes NVE[315] and OEMINFO[98].",
-    ))
+    if SKIP_OEMINFO98:
+        print(t(
+            "注意：解锁成功后会清空设备数据；此步骤只改 NVE[315]，不动 OEMINFO[98]。",
+            "Note: unlocking later will wipe all user data; this step only writes NVE[315] and leaves OEMINFO[98] untouched.",
+        ))
+    else:
+        print(t(
+            "注意：解锁成功后会清空设备数据；此步骤只改 NVE[315] 与 OEMINFO[98]。",
+            "Note: unlocking later will wipe all user data; this step only writes NVE[315] and OEMINFO[98].",
+        ))
     confirm_yes(t("确认写入请输入大写 YES: ", "Type uppercase YES to write: "))
 
     info(t(
         "开始写入（会消耗本次开机的唯一一次注入机会）...",
         "Writing (consumes this boot's single injection) ...",
     ))
-    out = inject_and_collect("write", [sha, sha98, nve_mode, nve_arg], dex_arg=args.dex)
+    write_args = [sha, sha98, nve_mode, nve_arg]
+    if SKIP_OEMINFO98:
+        write_args.append("skip98")
+    if v95status == "UNINITIALIZED":
+        write_args.append("allow_uninit95")
+    out = inject_and_collect("write", write_args, dex_arg=args.dex)
     if out is None:
         return 1
     write_text_lf(DEV_STATE / "apply.out", out, 0o600)
@@ -1121,7 +1189,8 @@ def cmd_apply(args):
                 "Reboot and re-run `apply`; it will detect NVE[315] already matches and only finish OEMINFO[98].",
             ))
         return 1
-    if "NVE315_WRITE=OK" not in out_lines or "OEMINFO98_WRITE=OK" not in out_lines:
+    expected_98_marker = "OEMINFO98_WRITE=SKIPPED" if SKIP_OEMINFO98 else "OEMINFO98_WRITE=OK"
+    if "NVE315_WRITE=OK" not in out_lines or expected_98_marker not in out_lines:
         err(t(
             "apply 输出缺少写入成功标记，已按失败处理。",
             "`apply` output is missing write-success markers; treating as failure.",
@@ -1133,13 +1202,21 @@ def cmd_apply(args):
         f"hw_serial={HW_SERIAL}",
         f"boot_id={cur_boot}",
         f"code_sha256={sha}",
+        f"oeminfo95_status={v95status}",
         f"oeminfo98_before_sha256={sha98}",
+        f"oeminfo98_skipped={'1' if SKIP_OEMINFO98 else '0'}",
         f"nve315_backup_status={nstatus}",
     ]) + "\n", 0o600)
-    ok(t(
-        "apply 成功：NVE[315] 与 OEMINFO[98] 均已写入并回读校验。",
-        "`apply` succeeded: NVE[315] and OEMINFO[98] written and verified.",
-    ))
+    if SKIP_OEMINFO98:
+        ok(t(
+            "apply 成功：NVE[315] 已写入并回读校验（OEMINFO[98] 已按要求跳过）。",
+            "`apply` succeeded: NVE[315] written and verified (OEMINFO[98] skipped as requested).",
+        ))
+    else:
+        ok(t(
+            "apply 成功：NVE[315] 与 OEMINFO[98] 均已写入并回读校验。",
+            "`apply` succeeded: NVE[315] and OEMINFO[98] written and verified.",
+        ))
     print()
     info(t("下一步：unlock（重启到 fastboot 并执行 oem unlock）", "Next step: `unlock` (reboot to fastboot and run `oem unlock`)"))
     print("  python scripts/m5-unlock.py unlock")
@@ -1387,7 +1464,10 @@ def cmd_rollback98(args):
         f"将把 OEMINFO[98] 恢复为备份原值（sha256={sha98}）。输入 YES 继续: ",
         f"Restore OEMINFO[98] from backup (sha256={sha98}). Type uppercase YES to continue: ",
     ))
-    out = inject_and_collect("write98", [hex98], dex_arg=args.dex)
+    rb_args = [hex98]
+    if kv_get(bdir / "manifest.txt", "oeminfo95_status") == "UNINITIALIZED":
+        rb_args.append("allow_uninit95")
+    out = inject_and_collect("write98", rb_args, dex_arg=args.dex)
     if out is None:
         return 1
     print(out.rstrip())
@@ -1431,9 +1511,12 @@ def cmd_clean_settings(args):
 def print_state_summary():
     bdir = latest_backup_dir()
     if bdir:
-        print(f"backup        : {bdir.name}  ({kv_get(bdir / 'manifest.txt', 'created_utc')})")
-        print(f"  oeminfo98   : sha256={kv_get(bdir / 'manifest.txt', 'oeminfo98_sha256')}")
-        print(f"  nve315      : {kv_get(bdir / 'manifest.txt', 'nve315_status')}")
+        m = bdir / "manifest.txt"
+        print(f"backup        : {bdir.name}  ({kv_get(m, 'created_utc')})")
+        st95 = kv_get(m, "oeminfo95_status") or ("ZERO" if kv_get(m, "oeminfo95_hex") else "unknown")
+        print(f"  oeminfo95   : {st95}")
+        print(f"  oeminfo98   : sha256={kv_get(m, 'oeminfo98_sha256')}")
+        print(f"  nve315      : {kv_get(m, 'nve315_status')}")
     else:
         print(f"backup        : {t('无', 'none')}")
     codefile = DEV_STATE / "code.txt"
@@ -1445,7 +1528,8 @@ def print_state_summary():
     applyok = DEV_STATE / "apply.ok"
     if applyok.exists():
         first = applyok.read_text(encoding="utf-8", errors="replace").splitlines()
-        print(f"apply         : {first[0] if first else ''}")
+        extra = " (oeminfo98 skipped)" if kv_get(applyok, "oeminfo98_skipped") == "1" else ""
+        print(f"apply         : {first[0] if first else ''}{extra}")
     else:
         print(f"apply         : {t('未执行', 'not run')}")
 
@@ -1547,12 +1631,15 @@ def build_parser():
                    help=t("允许对未实测的麒麟 960 机型运行 apply（高风险）", "Allow `apply` writes on untested Kirin 960 models (high risk)"))
     p.add_argument("--accept-nve-unrecoverable", action="store_true",
                    help=t("接受 NVE[315] 原值为非 UTF-8、无法备份/恢复", "Acknowledge stock NVE[315] is non-UTF-8 and unrecoverable"))
+    p.add_argument("--skip-oeminfo98", action="store_true",
+                   help=t("apply 时跳过写入 OEMINFO[98]（适用于 fastboot 已显示 FRP Unlock 的设备，仅写 NVE[315]）",
+                          "Skip patching OEMINFO[98] during `apply` (only write NVE[315]; for devices already showing FRP Unlock in fastboot)"))
     return p
 
 
 def main(argv=None):
     global ADB_BIN, FB_BIN, ADB_SERIAL, STATE_DIR, TMP_DIR, UI_LANG
-    global ASSUME_YES, ALLOW_UNTESTED, ALLOW_UNTESTED_WRITE, ACCEPT_NVE_UNRECOVERABLE
+    global ASSUME_YES, ALLOW_UNTESTED, ALLOW_UNTESTED_WRITE, ACCEPT_NVE_UNRECOVERABLE, SKIP_OEMINFO98
     pre_lang = _preparse_lang(argv)
     UI_LANG = detect_lang(None if pre_lang in (None, "auto") else pre_lang)
     parser = build_parser()
@@ -1570,6 +1657,7 @@ def main(argv=None):
     ALLOW_UNTESTED = args.allow_untested or args.allow_untested_write
     ALLOW_UNTESTED_WRITE = args.allow_untested_write
     ACCEPT_NVE_UNRECOVERABLE = args.accept_nve_unrecoverable
+    SKIP_OEMINFO98 = args.skip_oeminfo98
     if args.state_dir:
         STATE_DIR = Path(args.state_dir).expanduser()
     else:
