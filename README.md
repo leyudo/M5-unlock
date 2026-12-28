@@ -105,7 +105,7 @@ py -3 scripts\m5-unlock.py verify -s <设备序列号>
 - 如果 `adb` 或 `fastboot` 不在 `PATH`，可在 PowerShell 里临时设置 `$env:ADB="C:\path\to\adb.exe"`、`$env:FASTBOOT="C:\path\to\fastboot.exe"`（CMD 用 `set ADB=...`）。
 - 如果下载的是仓库压缩包而不是 `git clone`，同样直接运行即可，`prebuilt/m5unlock.dex` 已包含在内。
 
-解锁成功后可按常规方式刷入第三方 recovery / LineageOS（本仓库不包含 ROM 与刷机脚本；注意 SHT-AL09 的分区名是 `kernel` / `recovery_ramdisk` / `recovery_vendor` / `recovery_vbmeta`，没有 `boot` / `recovery` / `super`）。
+解锁成功后可按常规方式刷入第三方 recovery / LineageOS（本仓库不包含 ROM 与刷机脚本；如果你是国行 `SHT-AL09` 8.4" LTE 机友，可参考独立开源的配套 Android 15 移植项目 **[M5-LineageOS](https://github.com/leyudo/M5-LineageOS)**；注意 SHT-AL09 的分区名是 `kernel` / `recovery_ramdisk` / `recovery_vendor` / `recovery_vbmeta`，没有 `boot` / `recovery` / `super`）。
 
 ### 脚本都做了什么
 

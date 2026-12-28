@@ -89,6 +89,7 @@ If the device gets stuck on the boot animation after an injection, the leftover 
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) — supported/untested devices and how to report
 - [docs/RECOVERY.md](docs/RECOVERY.md) — stuck boot animation, recovery, DLOAD
 - [docs/BACKUP.md](docs/BACKUP.md) — backup format and what is not recoverable
+- [M5-LineageOS](https://github.com/leyudo/M5-LineageOS) — companion unofficial LineageOS 22.2 (Android 15 QPR2) source & build manifest for CN `SHT-AL09` 8.4" LTE (separate repo)
 
 ## Disclaimer
 
