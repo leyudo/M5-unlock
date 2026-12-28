@@ -798,7 +798,9 @@ def cmd_backup(args):
 
     hal_iface = kv.get("HAL_IFACE", "")
     v95 = kv.get("OEMINFO95_HEX", "")
+    v95probe = kv.get("OEMINFO95_PROBE", "")
     v98len = kv.get("OEMINFO98_LEN", "")
+    v98head4 = kv.get("OEMINFO98_HEAD4", "")
     v98hex = kv.get("OEMINFO98_HEX", "")
     v98sha = kv.get("OEMINFO98_SHA256", "")
     v98err = kv.get("OEMINFO98_ERROR", "")
@@ -815,8 +817,10 @@ def cmd_backup(args):
         ))
         if hal_iface:
             err(f"  HAL_IFACE      : {hal_iface}")
+        if v95probe:
+            err(f"  OEMINFO 95 PROBE: {v95probe}")
         if v98len or v98err:
-            err(f"  OEMINFO 98     : len={v98len or '0'} err={v98err or 'none'}")
+            err(f"  OEMINFO 98     : len={v98len or '0'} head4={v98head4 or 'none'} err={v98err or 'none'}")
         if n315status or n315err:
             err(f"  NVE[315]       : status={n315status} len={n315len or '0'} err={n315err or 'none'}")
         if kv.get("EXCEPTION"):

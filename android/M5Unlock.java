@@ -47,6 +47,7 @@ public class M5Unlock {
     static final String TAG = "M5Unlock";
 
     static final int TC_OEMINFO_READ = 0x38;
+    static final int TC_OEMINFO_GETINFO = 0x3b;
     static final int TC_NV_WRITE = 0x3c;
     static final int TC_NV_READ = 0x3d;
 
@@ -312,6 +313,43 @@ public class M5Unlock {
         throw new IllegalStateException("readOeminfo(" + idx + ") failed [" + diag + "]", first);
     }
 
+    static String oeminfoGetInfoDiag(int idx) {
+        try {
+            Object req = newParcel();
+            Object rep = newParcel();
+            mWriteInterfaceToken.invoke(req, iface);
+            mWriteInt32.invoke(req, idx);
+            callTransact(TC_OEMINFO_GETINFO, req, rep);
+            int status = readInt(rep);
+            int a = readInt(rep);
+            int b = readInt(rep);
+            return "status=" + status + ",a=" + a + ",b=" + b;
+        } catch (Throwable t) {
+            return describeThrowable(t);
+        }
+    }
+
+    static String probeOeminfo95Diag() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("getinfo(95)=").append(oeminfoGetInfoDiag(95));
+        sb.append("; getinfo(98)=").append(oeminfoGetInfoDiag(98));
+        for (int len : new int[]{1, 8, 512}) {
+            sb.append("; jni95(").append(len).append(")=");
+            try {
+                byte[] b = jniGetBytes(95, len);
+                if (b == null) {
+                    sb.append("null");
+                } else {
+                    int show = Math.min(b.length, 16);
+                    sb.append("len=").append(b.length).append(",head=").append(hex(Arrays.copyOf(b, show)));
+                }
+            } catch (Throwable t) {
+                sb.append(describeThrowable(t));
+            }
+        }
+        return sb.toString();
+    }
+
     /*
      * Read an NVE item via nv_common_read (0x3d).
      * Reply: int32 status, int32 ret, hidl_string data.  The HAL returns raw
@@ -476,6 +514,7 @@ public class M5Unlock {
             out("OEMINFO95_HEX=" + hex(b95));
         } catch (Throwable t) {
             out("OEMINFO95_ERROR=" + describeThrowable(t));
+            out("OEMINFO95_PROBE=" + probeOeminfo95Diag());
         }
 
         try {
