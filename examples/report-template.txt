@@ -1,17 +1,19 @@
-# 只读检测回报模板（请删掉序列号后填写）
-# 用于 Issue / 酷安评论 / XDA 回复
+# Read-Only Compatibility Report Template / 只读检测回报模板
+# Remove serial numbers (adb_serial / hw_serial) before posting!
+# 回报前请删除序列号，不要上传完整备份目录。
 
-model:                 # 例如 SHT-AL09 / CMR-AL09 / MHA-AL00
-ro.product.device:
-ro.board.platform:     # 例如 hi3660
-ro.build.display.id:   # 例如 SHT-AL09 2.0.0.230(C00E140R1P105)
+model:                 # e.g. SHT-AL09 / CMR-AL09 / VTR-L29 / MHA-L29
+ro.product.device:     # e.g. HWSHT / HWCMR09 / HWVTR / HWMHA
+ro.board.platform:     # expected: hi3660
+ro.build.display.id:   # e.g. VTR-AL00 9.1.0.228(C00E80R1P12)
 ro.build.version.release:
-ro.build.version.sdk:
+ro.build.version.sdk:  # expected: 28
 ro.build.version.security_patch:
-boot_state:            # locked / unlocked（ro.boot.flash.locked 与 verifiedbootstate）
+host_os:               # Linux / Windows / macOS
+boot_state:            # locked / unlocked (ro.boot.flash.locked & verifiedbootstate)
 
-partitions:            # ls /dev/block/by-name/ 中与下面相关的是否存在
-  kernel:              # yes/no
+partitions:            # from /dev/block/by-name/ (yes/no)
+  kernel:
   recovery_ramdisk:
   recovery_vendor:
   recovery_vbmeta:
@@ -20,15 +22,15 @@ partitions:            # ls /dev/block/by-name/ 中与下面相关的是否存�
   nvme:
   frp:
   misc:
-  boot:                # 应不存在；若存在请说明
+  boot:                # usually absent on Kirin 960 EMUI 9 / HOS 2
   recovery:
   super:
 
-preflight_result:      # 粘贴 preflight 最后一两行（PREFLIGHT=... / UNTESTED_MODEL=...）
+preflight_result:      # paste last 2 lines (PREFLIGHT=... / UNTESTED_MODEL=...)
 
-# 仅当你跑了 backup --allow-untested（会注入一次只读）才填写：
-oeminfo95_hex:         # 必须是 00000000；非零说明账号/查找设备未关闭，请勿继续
-oeminfo98_len:         # 期望 512
-oeminfo98_sha256:      # 可贴，不含个人身份信息
-nve315_status:         # OK 或 UNREADABLE
-notes:                 # 遇到的报错/现象（不要贴解锁码、序列号、完整备份）
+# Fill below only if you ran `backup --allow-untested`:
+oeminfo95_status:      # ZERO / UNINITIALIZED (if non-zero, do NOT continue)
+oeminfo98_len:         # expected: 512
+oeminfo98_sha256:
+nve315_status:         # OK or UNREADABLE
+notes:                 # any errors or observations (do not upload full backups)

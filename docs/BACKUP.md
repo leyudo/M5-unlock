@@ -2,6 +2,8 @@
 
 # 备份说明与不可恢复项
 
+[English](BACKUP.en.md) · [首页](../README.md)
+
 `python3 scripts/m5-unlock.py backup` 会在**电脑本地**保存一份备份，默认目录：
 
 ```

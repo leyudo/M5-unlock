@@ -2,6 +2,8 @@
 
 # 卡开机动画 / 恢复指南
 
+[English](RECOVERY.en.md) · [首页](../README.md)
+
 解锁流程本身只改 `NVE[315]` 与 `OEMINFO[98]`，但 **CVE-2024-31317 的注入设置如果没清理干净，下次开机可能卡在开机动画**。脚本已经在设备端与主机端各做了一次清理与校验；本文是手动兜底流程。
 
 > 先判断问题类型：
@@ -137,7 +139,8 @@ SHT-AL09 **没有** `boot`、`recovery`、`super` 这些分区名。看到 `boot
 
 ## 6. 错误次数与 fastboot 保护
 
-- `oem unlock` 输错约 4–5 次会触发“30 秒后重启”的保护；脚本在 `fastboot oem unlock` 返回失败后会立即停止并提示**不要连续重试**。
+- **屏幕确认解锁后 USB 立刻断开（常见于 macOS）**：华为设备在屏幕上点确认后常会立即断开 USB 开始清数据重启，导致电脑端 `fastboot` 报 `usb_read failed` / `Status read failed`；这通常是正常解锁流程，等开机后运行 `verify` 核对即可。
+- `oem unlock` 输错约 4–5 次会触发“30 秒后重启”的保护；脚本在确认是密码校验失败后会立即停止并提示**不要连续重试**。
 - 如果 `apply` 已经成功但 `oem unlock` 报 `check password failed!`，先检查 `apply` 输出是否真的 `RESULT=OK`、解锁码文件是否被换过；不要盲目重试。
 - 如果报 `Necessary to disable Phone finder!`，说明 `OEMINFO 95` 非 0：先退出华为账号并关闭“查找设备”，重新 `backup` 确认 `OEMINFO 95` 全零后再继续。
 

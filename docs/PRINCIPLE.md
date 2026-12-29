@@ -1,6 +1,8 @@
-# 原理：M5 8.4"（SHT-AL09 / SHT-W09，麒麟 960）免拆机 Bootloader 解锁
+# 原理：麒麟 960（`hi3660`）华为设备免拆机 Bootloader 解锁
 
-本文以 2026-10-26 在 SHT-AL09（HarmonyOS 2.0.0.230）上的实测与静态逆向记录为基础脱敏整理，并已于 2026-12 通过社区在全新未解锁的 SHT-W09（HarmonyOS 2.0）上的端到端复核；各项验证状态与未覆盖边界见文末第 5 节。
+[English](PRINCIPLE.en.md) · [首页](../README.md)
+
+本文以 2026-10-26 在 `SHT-AL09`（HarmonyOS 2.0.0.230）上的实测与静态逆向记录为基础脱敏整理，并已于 2026-12 通过社区在 `SHT-W09`（HarmonyOS 2.0）、欧版 `CMR-AL09`（EMUI 9.1.0.343）以及华为 P10 `VTR-AL00`（EMUI 9.1.0.228/231）上的端到端复核；各项验证状态与未覆盖边界见文末第 5 节。
 
 ---
 
@@ -171,7 +173,7 @@ NVE[315] 存的是 32 字节 SHA-256。Java 侧只能 `writeString(new String(by
 
 ## 5. 验证状态与待确认边界（诚实清单）
 
-1. **已复核（最小两步写入）**：原 SHT-AL09 实测设备在最终成功前曾执行过 Method 3 的额外 OEMINFO 试写（67 / 104–107 / 143 / 93 等）；2026-12 社区在全新未解锁的 `SHT-W09`（HarmonyOS 2.0）上直接运行本工具，仅执行反汇编证明必要的两步（`NVE[315]` + `OEMINFO[98]`）即一次解锁成功，证实额外试写并非必要。
-2. **已复核（重建代码与 Windows 流程）**：本仓库依据实测记录重建的 `android/M5Unlock.java`（`prebuilt/m5unlock.dex`）与 `scripts/m5-unlock.py` 已在前述 `SHT-W09` 真机上端到端跑通；`SHT-AL09` 本身尚未在另一台全新未解锁设备上再次复测重建版代码。
+1. **已复核（最小两步写入与 `--skip-oeminfo98` 单步写入）**：原 `SHT-AL09` 实测设备曾做过额外试写；2026-12 社区在全新未解锁的 `SHT-W09`（HarmonyOS 2.0）和华为 P10 `VTR-AL00`（EMUI 9.1）上仅执行 `NVE[315]` + `OEMINFO[98]` 两步写入即一次解锁成功；在欧版 `CMR-AL09`（EMUI 9.1，开启开发者选项 OEM 解锁后 fastboot 原生显示 `FRP Unlock`）上使用 `--skip-oeminfo98` 仅写 `NVE[315]` 亦一次解锁成功。
+2. **已复核（重建代码与三端跨平台流程）**：本仓库重建的 `android/M5Unlock.java`（`prebuilt/m5unlock.dex`）与 `scripts/m5-unlock.py` 已在 **Linux / Windows / macOS** 三大主机平台及 **HarmonyOS 2.0 / EMUI 9.1** 两种底座上完成端到端实测。
 3. **未启用路径**：`0x39 oeminfo_write` 的参数含义未完全定死，本工具继续只走已验通的 JNI 字节数组通道（`writeByteArrayToOeminfo`）；若该 JNI 方法在某个固件版本不可用，`apply` 会安全失败（`RESULT=FAIL`）。
-4. **未实测边界**：EMUI 9.1 及其他麒麟 960 机型（M5 10.8 / Mate 9 / P10 / 荣耀 9 等）的 HAL 版本、OEMINFO 布局与分区名可能不同，仍属未实测范围。
+4. **未实测边界**：其他麒麟 960 Android 9 机型（如 `CMR-W09`、Mate 9、海外版 P10 / P10 Plus、荣耀 9、荣耀 V9 等）的 HAL 版本、OEMINFO 布局与分区名可能存在差异，默认仍按未实测机型拦截写入，需先跑只读检测。

@@ -1,5 +1,7 @@
 # 兼容性与实测状态
 
+[English](COMPATIBILITY.en.md) · [首页](../README.md)
+
 ## 总表
 
 | 机型 / 系统 | 平台 | 状态 | 说明 |
