@@ -751,10 +751,15 @@ def do_preflight():
             f"tested_model=yes ({model} / HWCMR09, 端到端实测 EMUI 9.1)",
             f"tested_model=yes ({model} / HWCMR09, end-to-end tested on EMUI 9.1)",
         ))
+    elif device == "HWVTR" and model == "VTR-AL00" and is_emui91:
+        lines.append(t(
+            f"tested_model=yes ({model} / HWVTR, 端到端实测 EMUI 9.1)",
+            f"tested_model=yes ({model} / HWVTR, end-to-end tested on EMUI 9.1)",
+        ))
     else:
         lines.append(t(
-            "tested_model=no (仅原厂 SHT-AL09 / SHT-W09 + HarmonyOS 2.0 及 CMR-AL09 + EMUI 9.1 实测；其余机型或版本属于未实测范围)",
-            "tested_model=no (only stock SHT-AL09 / SHT-W09 on HarmonyOS 2.0 and CMR-AL09 on EMUI 9.1 are tested; other models/versions are untested)",
+            "tested_model=no (仅原厂 SHT-AL09 / SHT-W09 + HarmonyOS 2.0 及 CMR-AL09 / VTR-AL00 + EMUI 9.1 实测；其余机型或版本属于未实测范围)",
+            "tested_model=no (only stock SHT-AL09 / SHT-W09 on HarmonyOS 2.0 and CMR-AL09 / VTR-AL00 on EMUI 9.1 are tested; other models/versions are untested)",
         ))
         untested = True
 
@@ -1355,23 +1360,41 @@ def cmd_unlock(args):
     rc, out, errout = fb("oem", "unlock", code)
     text = (out + errout).strip()
     print(text)
-    if re.search(r"FAILED|check password failed|Necessary to|not allowed|error", text, re.I):
+    usb_drop = bool(re.search(
+        r"Status read failed|usb_read failed|No such process|No such device|Protocol error",
+        text, re.I,
+    ))
+    bl_reject = bool(re.search(
+        r"check password failed|Necessary to|not allowed|Command not allowed|root type is risk",
+        text, re.I,
+    ))
+    if usb_drop and not bl_reject:
+        warn(t(
+            "fastboot 读取返回前发生 USB 断开（华为机型在屏幕确认解锁后常会立刻重启清数据，属于常见正常现象）。",
+            "USB disconnected before fastboot read a final status (normal on Huawei devices when confirming unlock on-screen triggers an immediate wipe/reboot).",
+        ))
+        warn(t(
+            "如果设备已开始清数据并重启，请等开机后重新打开 USB 调试再运行 verify 核对；仅在屏幕无反应时排查，切勿连续重试。",
+            "If the device is wiping/rebooting now, wait for boot, re-enable USB debugging, and run `verify`; only investigate if the screen did not react (do NOT spam retries).",
+        ))
+    elif bl_reject or re.search(r"FAILED|error", text, re.I):
         err(t("fastboot oem unlock 返回失败。", "`fastboot oem unlock` failed."))
         err(t(
             "不要连续重试：错误次数过多会触发 30 秒重启锁定。请检查 apply 输出与备份后再决定下一步。",
             "Do NOT spam retries (too many wrong tries trigger a 30s reboot guard). Inspect `apply` output and backups first.",
         ))
         return 1
-    if rc != 0:
+    elif rc != 0:
         err(t(
             f"fastboot 返回非零状态（{rc}）。请检查设备屏幕是否还在等待确认。",
             f"fastboot exited with code {rc}. Check whether the device screen is waiting for confirmation.",
         ))
         return 1
-    ok(t(
-        "oem unlock 已提交。若屏幕出现确认框，请点“继续”；设备随后会清空数据并重启。",
-        "`oem unlock` sent. Confirm on the device screen if prompted; it will wipe data and reboot.",
-    ))
+    else:
+        ok(t(
+            "oem unlock 已提交。若屏幕出现确认框，请点“继续”；设备随后会清空数据并重启。",
+            "`oem unlock` sent. Confirm on the device screen if prompted; it will wipe data and reboot.",
+        ))
     info(t("等待目标设备重新出现（最多 180 秒）...", "Waiting for device to reappear (up to 180s) ..."))
     seen = False
     for _ in range(180):
