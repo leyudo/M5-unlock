@@ -173,7 +173,7 @@ NVE[315] 存的是 32 字节 SHA-256。Java 侧只能 `writeString(new String(by
 
 ## 5. 验证状态与待确认边界（诚实清单）
 
-1. **已复核（最小两步写入与 `--skip-oeminfo98` 单步写入）**：原 `SHT-AL09` 实测设备曾做过额外试写；2026-12 社区在全新未解锁的 `SHT-W09`（HarmonyOS 2.0）和华为 P10 `VTR-AL00`（EMUI 9.1）上仅执行 `NVE[315]` + `OEMINFO[98]` 两步写入即一次解锁成功；在欧版 `CMR-AL09`（EMUI 9.1.0.343）与欧版 `CMR-W09`（EMUI 9.1.0.381，开启开发者选项 OEM 解锁后 fastboot 原生显示 `FRP Unlock`）上使用 `--skip-oeminfo98` 仅写 `NVE[315]` 亦一次解锁成功。
+1. **已复核（最小两步写入与仅写 `NVE[315]`）**：原 `SHT-AL09` 实测设备曾做过额外试写；2026-12 社区在全新未解锁的 `SHT-W09`（HarmonyOS 2.0）和华为 P10 `VTR-AL00`（EMUI 9.1）上仅执行 `NVE[315]` + `OEMINFO[98]` 两步写入即一次解锁成功；在欧版 `CMR-AL09`（EMUI 9.1.0.343）与欧版 `CMR-W09`（EMUI 9.1.0.381，开启开发者选项 OEM 解锁后 fastboot 原生显示 `FRP Unlock`）上仅写 `NVE[315]` 亦一次解锁成功。现 `apply` 默认按地区与系统属性自动分流（`--oeminfo98 auto`，遇 `FRP Lock` 时由 `unlock` 引导补写 `OEMINFO[98]`）。
 2. **已复核（重建代码与三端跨平台流程）**：本仓库重建的 `android/M5Unlock.java`（`prebuilt/m5unlock.dex`）与 `scripts/m5-unlock.py` 已在 **Linux / Windows / macOS** 三大主机平台及 **HarmonyOS 2.0 / EMUI 9.1** 两种底座上完成端到端实测。
 3. **未启用路径**：`0x39 oeminfo_write` 的参数含义未完全定死，本工具继续只走已验通的 JNI 字节数组通道（`writeByteArrayToOeminfo`）；若该 JNI 方法在某个固件版本不可用，`apply` 会安全失败（`RESULT=FAIL`）。
 4. **未实测边界**：其他麒麟 960 Android 9 机型（如 M5 Pro `CMR-AL19`、Mate 9、海外版 P10 / P10 Plus、荣耀 9、荣耀 V9 等）的 HAL 版本、OEMINFO 布局与分区名可能存在差异，默认仍按未实测机型拦截写入，需先跑只读检测。

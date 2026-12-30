@@ -16,8 +16,8 @@
 |---|---|---|---|---|
 | **MediaPad M5 8.4" LTE (`SHT-AL09`)** | 国行 HarmonyOS 2.0.0.230 | Linux | 默认两步（`NVE[315]` + `OEMINFO[98]`） | ✅ 实测通过（默认白名单） |
 | **MediaPad M5 8.4" WiFi (`SHT-W09`)** | 国行 HarmonyOS 2.0 | Windows | 默认两步 | ✅ 实测通过（默认白名单） |
-| **MediaPad M5 10.8" LTE (`CMR-AL09`)** | 欧版 C432 EMUI 9.1.0.343 | Windows | `--skip-oeminfo98`（[#1](https://github.com/leyudo/M5-unlock/issues/1)） | ✅ 实测通过（默认白名单） |
-| **MediaPad M5 10.8" WiFi (`CMR-W09`)** | 欧版 C432 EMUI 9.1.0.381 | Linux | `--skip-oeminfo98`（[XDA](https://xdaforums.com/t/4814879/)） | ✅ 实测通过（默认白名单） |
+| **MediaPad M5 10.8" LTE (`CMR-AL09`)** | 欧版 C432 EMUI 9.1.0.343 | Windows | 仅写 `NVE[315]`（自动，[#1](https://github.com/leyudo/M5-unlock/issues/1)） | ✅ 实测通过（默认白名单） |
+| **MediaPad M5 10.8" WiFi (`CMR-W09`)** | 欧版 C432 EMUI 9.1.0.381 | Linux | 仅写 `NVE[315]`（自动，[XDA](https://xdaforums.com/t/4814879/)） | ✅ 实测通过（默认白名单） |
 | **华为 P10 (`VTR-AL00` / `HWVTR`)** | 国行 EMUI 9.1.0.228 / 231 | macOS | 默认两步（[#2](https://github.com/leyudo/M5-unlock/issues/2)） | ✅ 实测通过（默认白名单） |
 | 其他麒麟 960 / Android 9 机型（M5 Pro `CMR-AL19`、M5 8.4" EMUI 9.1、Mate 9、P10 海外版/Plus、荣耀 9 等） | `hi3660` + SDK 28 | — | 需先跑只读检测 | ⚠️ 未实测（默认仅只读） |
 | 麒麟 710 / 970 / 980、Android 10+ / EMUI 10+ / HOS 3+、安全补丁 ≥ 2024-06 | — | — | — | ❌ 不支持（自动拦截） |
@@ -31,7 +31,7 @@
 1. 设备为原厂未解锁 Android 9 底座（未 root、未刷第三方 ROM），已备份全部重要数据。
 2. 已开启 **USB 调试**并授权电脑（建议用 USB 数据线；Windows 需装好 ADB / Fastboot 驱动）。
 3. **已退出华为账号并关闭“查找设备”**（`OEMINFO 95` 必须为 0）。
-4. 若开发者选项中可见 **“OEM 解锁”**（如欧版 EMUI 9.1），请先打开它——开启后 fastboot 屏幕会原生显示 `FRP Unlock`，`apply` 时可直接加 `--skip-oeminfo98` 零改动 `OEMINFO[98]`。
+4. 若开发者选项中可见 **“OEM 解锁”**（如欧版/海外 EMUI 9.1），请先打开它——`apply` 默认按设备地区与锁状态自动选择策略（海外 EMUI 9.1 自动仅写 `NVE[315]`、不动 `OEMINFO[98]`；国行 HarmonyOS 2.0 / `C00` EMUI 9.1 自动执行两步写入）。
 5. 电脑具备 `adb`、`fastboot` 与 **Python 3.8+**（Linux / macOS / Windows 通用，仅用标准库，无需 `pip install`、Bash 或 WSL）。设备端 `prebuilt/m5unlock.dex` 已随仓库与 [Releases](https://github.com/leyudo/M5-unlock/releases) 提供，开箱即用。
 
 ---
@@ -54,8 +54,9 @@ adb -s <序列号> reboot
 python3 scripts/m5-unlock.py plan -s <序列号>
 
 # 5. 写入目标值并回读校验（需输入大写 YES）
+#    - 默认自动选择 OEMINFO[98] 策略：海外 EMUI 9.1 仅写 NVE[315]，国行两步写入；
+#      如需手动覆盖可传 --oeminfo98 skip|patch（兼容旧别名 --skip-oeminfo98）
 #    - 若 backup 提示原厂 NVE[315] 不可读：加 --accept-nve-unrecoverable
-#    - 若 fastboot 已显示 FRP Unlock（如欧版 EMUI 9.1）：加 --skip-oeminfo98
 python3 scripts/m5-unlock.py apply -s <序列号>
 
 # 6. 重启至 fastboot 并执行 fastboot oem unlock <解锁码>（需在设备屏幕手动确认）

@@ -16,8 +16,8 @@ See [docs/COMPATIBILITY.en.md](docs/COMPATIBILITY.en.md) for full eligibility ch
 |---|---|---|---|---|
 | **MediaPad M5 8.4" LTE (`SHT-AL09`)** | CN HarmonyOS 2.0.0.230 | Linux | Default two-step (`NVE[315]` + `OEMINFO[98]`) | ✅ Verified (whitelisted) |
 | **MediaPad M5 8.4" WiFi (`SHT-W09`)** | CN HarmonyOS 2.0 | Windows | Default two-step | ✅ Verified (whitelisted) |
-| **MediaPad M5 10.8" LTE (`CMR-AL09`)** | EU C432 EMUI 9.1.0.343 | Windows | `--skip-oeminfo98` ([#1](https://github.com/leyudo/M5-unlock/issues/1)) | ✅ Verified (whitelisted) |
-| **MediaPad M5 10.8" WiFi (`CMR-W09`)** | EU C432 EMUI 9.1.0.381 | Linux | `--skip-oeminfo98` ([XDA](https://xdaforums.com/t/4814879/)) | ✅ Verified (whitelisted) |
+| **MediaPad M5 10.8" LTE (`CMR-AL09`)** | EU C432 EMUI 9.1.0.343 | Windows | `NVE[315]` only (auto, [#1](https://github.com/leyudo/M5-unlock/issues/1)) | ✅ Verified (whitelisted) |
+| **MediaPad M5 10.8" WiFi (`CMR-W09`)** | EU C432 EMUI 9.1.0.381 | Linux | `NVE[315]` only (auto, [XDA](https://xdaforums.com/t/4814879/)) | ✅ Verified (whitelisted) |
 | **Huawei P10 (`VTR-AL00` / `HWVTR`)** | CN EMUI 9.1.0.228 / 231 | macOS | Default two-step ([#2](https://github.com/leyudo/M5-unlock/issues/2)) | ✅ Verified (whitelisted) |
 | Other Kirin 960 / Android 9 models (M5 Pro `CMR-AL19`, M5 8.4" EMUI 9.1, Mate 9, EU/Global P10 / P10 Plus, Honor 9, etc.) | `hi3660` + SDK 28 | — | Read-only checks first | ⚠️ Untested (read-only by default) |
 | Kirin 710 / 970 / 980, Android 10+ / EMUI 10+ / HOS 3+, security patch >= 2024-06 | — | — | — | ❌ Unsupported (blocked) |
@@ -31,7 +31,7 @@ See [docs/COMPATIBILITY.en.md](docs/COMPATIBILITY.en.md) for full eligibility ch
 1. Your own device on stock locked Android 9 firmware (not rooted, not modified), with all important data backed up.
 2. **USB debugging** enabled and authorized (USB cable strongly recommended; install Huawei/ADB USB drivers on Windows).
 3. **Huawei account signed out and "Find My Phone" disabled** (`OEMINFO 95 == 0`).
-4. If **OEM unlocking** is visible in Developer options (e.g. EU EMUI 9.1), enable it first — once fastboot reports `FRP Unlock`, pass `--skip-oeminfo98` to `apply` so `OEMINFO[98]` is left completely untouched.
+4. If **OEM unlocking** is visible in Developer options (e.g. EU/Global EMUI 9.1), enable it first — `apply` selects the `OEMINFO[98]` mode automatically (skipping `OEMINFO[98]` on overseas EMUI 9.1 / OEM-unlock-enabled devices and patching it on CN HarmonyOS 2.0 / `C00` EMUI 9.1).
 5. `adb`, `fastboot`, and **Python 3.8+** (Linux / macOS / Windows — Python standard library only; no `pip install`, Bash, or WSL needed). A prebuilt device payload is bundled at `prebuilt/m5unlock.dex` (also attached to [Releases](https://github.com/leyudo/M5-unlock/releases)).
 
 ---
@@ -54,8 +54,9 @@ adb -s <serial> reboot
 python3 scripts/m5-unlock.py plan -s <serial>
 
 # 5. Write target values and verify readback (requires typing uppercase YES)
+#    - OEMINFO[98] mode is chosen automatically (NVE[315]-only on overseas EMUI 9.1,
+#      two-step on CN firmware; override with --oeminfo98 skip|patch if needed)
 #    - Add --accept-nve-unrecoverable if backup marked stock NVE[315] unreadable
-#    - Add --skip-oeminfo98 if fastboot already shows FRP Unlock (e.g. EU EMUI 9.1)
 python3 scripts/m5-unlock.py apply -s <serial>
 
 # 6. Reboot to fastboot and run fastboot oem unlock <code> (confirm on device screen)

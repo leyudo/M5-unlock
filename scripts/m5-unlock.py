@@ -62,7 +62,7 @@ ASSUME_YES = False
 ALLOW_UNTESTED = False
 ALLOW_UNTESTED_WRITE = False
 ACCEPT_NVE_UNRECOVERABLE = False
-SKIP_OEMINFO98 = False
+OEMINFO98_MODE = "auto"  # 'auto', 'skip', or 'patch'
 UI_LANG = "en"
 
 
@@ -298,6 +298,102 @@ def utf8_roundtrip_safe(b: bytes) -> bool:
         return b.decode("utf-8").encode("utf-8") == b
     except UnicodeError:
         return False
+
+
+def cli_cmd(subcmd: str, extra_flags=None, include_serial: bool = True) -> str:
+    py = "py -3" if os.name == "nt" else "python3"
+    script = r"scripts\m5-unlock.py" if os.name == "nt" else "scripts/m5-unlock.py"
+    parts = [py, script, subcmd]
+    serial = ADB_SERIAL or HW_SERIAL
+    if include_serial and serial:
+        parts.extend(["-s", serial])
+    if extra_flags:
+        parts.extend(extra_flags)
+    return " ".join(parts)
+
+
+def is_harmonyos2(harmony: str, display: str, hw_display: str, base_ver: str) -> bool:
+    return (
+        harmony.startswith("2.")
+        or any(re.search(r"(?:^|[^0-9])2\.0\.", v) for v in (display, hw_display, base_ver))
+    )
+
+
+def detect_firmware_region(harmony: str, display: str, hw_display: str, base_ver: str) -> str:
+    """Classify stock firmware as 'cn', 'overseas', or 'unknown' from build strings."""
+    if is_harmonyos2(harmony, display, hw_display, base_ver):
+        return "cn"
+    texts = [v for v in (display, hw_display, base_ver) if v]
+    joined = " ".join(texts)
+    has_ovs = bool(re.search(r"-OVS\b", joined, re.I))
+    has_chn = bool(re.search(r"-CHN\b", joined, re.I))
+    cust_codes = {
+        c.upper()
+        for c in re.findall(r"\((C\d{2,3})(?:E\d+|R\d+|P\d+|\))", joined, re.I)
+    }
+    cn_cust = {"C00", "C01", "C17", "C92", "C786"}
+    has_cn_cust = bool(cust_codes & cn_cust)
+    has_ovs_cust = bool(cust_codes - cn_cust)
+    if has_ovs and not has_chn and not has_cn_cust:
+        return "overseas"
+    if (has_chn or has_cn_cust) and not has_ovs and not has_ovs_cust:
+        return "cn"
+    if has_ovs_cust and not has_cn_cust and not has_chn:
+        return "overseas"
+    return "unknown"
+
+
+def decide_oeminfo98_mode(
+    requested_mode: str,
+    *,
+    oem_unlock_allowed: str = "",
+    oeminfo95_status: str = "",
+    region: str = "unknown",
+    is_hos2: bool = False,
+) -> tuple[bool, str, str]:
+    """Return (skip_oeminfo98, reason_zh, reason_en) for `apply`."""
+    if requested_mode == "skip":
+        return (
+            True,
+            "已指定跳过 OEMINFO[98]（仅写 NVE[315]）",
+            "skip requested (NVE[315] only)",
+        )
+    if requested_mode == "patch":
+        return (
+            False,
+            "已指定写入 OEMINFO[98]（写入 NVE[315] + OEMINFO[98]）",
+            "patch requested (NVE[315] + OEMINFO[98])",
+        )
+    # Automatic selection based on verified device/firmware signals.
+    if oem_unlock_allowed == "1":
+        return (
+            True,
+            "检测到 sys.oem_unlock_allowed=1（已开启 OEM 解锁），仅写 NVE[315]",
+            "sys.oem_unlock_allowed=1 detected (OEM unlocking enabled); writing NVE[315] only",
+        )
+    if oeminfo95_status == "UNINITIALIZED" and not is_hos2:
+        return (
+            True,
+            "OEMINFO 95 为已核验未初始化空槽（典型海外 EMUI 9.1），优先仅写 NVE[315]",
+            "verified uninitialized OEMINFO 95 slot (typical overseas EMUI 9.1); writing NVE[315] only first",
+        )
+    if region == "overseas" and not is_hos2:
+        return (
+            True,
+            "检测到海外 EMUI 9.1 固件，优先仅写 NVE[315]（不动 OEMINFO[98]）",
+            "overseas EMUI 9.1 firmware detected; writing NVE[315] only first (OEMINFO[98] untouched)",
+        )
+    if is_hos2 or region == "cn":
+        return (
+            False,
+            "检测到国行底座（HarmonyOS 2.0 / C00 EMUI 9.1），需要写入 NVE[315] + OEMINFO[98]",
+            "CN stock firmware (HarmonyOS 2.0 / C00 EMUI 9.1) detected; writing NVE[315] + OEMINFO[98]",
+        )
+    return (
+        True,
+        "未识别到国行特征，按最小改动原则先只写 NVE[315]（若 unlock 遇 FRP Lock 再补写 OEMINFO[98]）",
+        "firmware region unknown; defaulting to NVE[315]-only first (can patch OEMINFO[98] later if fastboot reports FRP Lock)",
+    )
 
 
 def confirm_yes(prompt: str):
@@ -619,6 +715,9 @@ def do_preflight():
     harmony = prop("hw_sc.build.platform.version") or prop("ro.build.version.harmony")
     boot_locked = prop("ro.boot.flash.locked")
     vbstate = prop("ro.boot.verifiedbootstate")
+    oem_unlock_supported = prop("ro.oem_unlock_supported")
+    oem_unlock_allowed = prop("sys.oem_unlock_allowed")
+    region = detect_firmware_region(harmony, display, hw_display, base_ver)
     rc, out, _ = adb("shell", "ls", "/dev/block/by-name/")
     partitions = set(out.replace("\r", "").split())
 
@@ -640,10 +739,15 @@ def do_preflight():
     lines.extend([
         f"emui={emui}",
         f"harmony={harmony}",
+        f"firmware_region={region}",
         f"security_patch={patch}",
         f"flash_locked={boot_locked}",
         f"verifiedbootstate={vbstate}",
     ])
+    if oem_unlock_supported:
+        lines.append(f"oem_unlock_supported={oem_unlock_supported}")
+    if oem_unlock_allowed:
+        lines.append(f"oem_unlock_allowed={oem_unlock_allowed}")
 
     if boot_locked == "0" or vbstate in ("orange", "yellow"):
         lines.append(t(
@@ -733,10 +837,7 @@ def do_preflight():
                     f"[!] Unexpected partition '{p}' present (stock M5 8.4\" layout normally lacks this; verify model).",
                 ))
 
-    is_hos2 = (
-        harmony.startswith("2.")
-        or any(re.search(r"(?:^|[^0-9])2\.0\.", v) for v in (display, hw_display, base_ver))
-    )
+    is_hos2 = is_harmonyos2(harmony, display, hw_display, base_ver)
     is_emui91 = (
         emui.startswith("EmotionUI_9.1")
         or any(re.search(r"(?:^|[^0-9])9\.1\.", v) for v in (display, hw_display, base_ver))
@@ -917,6 +1018,24 @@ def cmd_backup(args):
         write_text_lf(bdir / "nve315.unreadable", n315err or "unreadable", 0o600)
     write_text_lf(bdir / "readall.out", out, 0o600)
     write_text_lf(bdir / "preflight.txt", report + "\n", 0o600)
+    pf_kv = parse_kv(report)
+    pf_region = pf_kv.get("firmware_region", "unknown")
+    pf_harmony = pf_kv.get("harmony", "")
+    pf_display = pf_kv.get("display_id", "")
+    pf_hw_display = pf_kv.get("hw_display_id", "")
+    pf_base_ver = pf_kv.get("product_base_version", "")
+    pf_emui = pf_kv.get("emui", "")
+    pf_oem_allowed = pf_kv.get("oem_unlock_allowed", "")
+    pf_is_hos2 = is_harmonyos2(pf_harmony, pf_display, pf_hw_display, pf_base_ver)
+    pf_untested = "UNTESTED_MODEL=1" in report
+    auto_skip98, auto_zh, auto_en = decide_oeminfo98_mode(
+        "auto",
+        oem_unlock_allowed=pf_oem_allowed,
+        oeminfo95_status=v95status,
+        region=pf_region,
+        is_hos2=pf_is_hos2,
+    )
+
     manifest = "\n".join([
         f"created_utc={datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}",
         f"hw_serial={HW_SERIAL}",
@@ -926,7 +1045,13 @@ def cmd_backup(args):
         f"model={kv.get('MODEL', '')}",
         f"platform={kv.get('PLATFORM', '')}",
         f"sdk={kv.get('SDK', '')}",
-        f"display_id={kv.get('DISPLAY_ID', '')}",
+        f"display_id={kv.get('DISPLAY_ID', '') or pf_display}",
+        f"hw_display_id={pf_hw_display}",
+        f"product_base_version={pf_base_ver}",
+        f"emui={pf_emui}",
+        f"harmony={pf_harmony}",
+        f"firmware_region={pf_region}",
+        f"oem_unlock_allowed={pf_oem_allowed}",
         f"oeminfo95_status={v95status}",
         f"oeminfo95_hex={v95}",
         f"oeminfo95_probe={v95probe}",
@@ -950,14 +1075,11 @@ def cmd_backup(args):
             "OEMINFO 95 is a verified uninitialized slot (typical on EU EMUI 9.1 devices that never wrote Phone Finder state).",
         ))
         warn(t(
-            "继续 apply 前，请确认 fastboot 屏幕显示 FRP Unlock 且设备无华为账号/查找设备锁。",
-            "Before running `apply`, make sure fastboot shows `FRP Unlock` and no Huawei Account / Find My Phone lock is active.",
-        ))
-        warn(t(
-            "如果 fastboot 屏幕已经显示 FRP Unlock，建议 apply 时加 --skip-oeminfo98（只写 NVE[315]，不改 OEMINFO 98）。",
-            "If fastboot already shows `FRP Unlock`, prefer `apply --skip-oeminfo98` first (writes only NVE[315], leaving OEMINFO 98 untouched).",
+            "继续 apply 前，请确认设备无华为账号/查找设备锁，并已在开发者选项开启“OEM 解锁”（fastboot 显示 FRP Unlock）。",
+            "Before running `apply`, confirm no Huawei Account / Find My Phone lock is active and enable 'OEM unlocking' in Developer options (fastboot shows `FRP Unlock`).",
         ))
     print(f"  OEMINFO 98   : 512 bytes, head4={v98head4 or v98hex[:8]}, sha256={v98sha}")
+    print(f"  {t('apply 策略   ', 'apply mode   ')}: oeminfo98={'skip' if auto_skip98 else 'patch'} ({t(auto_zh, auto_en)})")
     if n315status == "OK":
         print(f"  NVE[315]     : 32 bytes, hex={n315hex}")
     else:
@@ -977,14 +1099,19 @@ def cmd_backup(args):
             "继续 apply 时需加 --accept-nve-unrecoverable。",
             "Pass --accept-nve-unrecoverable when running `apply`.",
         ))
+    apply_flags = []
+    if pf_untested:
+        apply_flags.append("--allow-untested-write")
+    if n315status != "OK":
+        apply_flags.append("--accept-nve-unrecoverable")
     print()
     info(t(
         "下一步：重启设备（一次开机只能注入一次），开机后运行 plan 与 apply：",
         "Next step: reboot the device (one injection per boot), then run `plan` and `apply`:",
     ))
     print(f"  {os.path.basename(get_adb())} -s {ADB_SERIAL} reboot")
-    print("  python scripts/m5-unlock.py plan")
-    print("  python scripts/m5-unlock.py apply")
+    print(f"  {cli_cmd('plan')}")
+    print(f"  {cli_cmd('apply', apply_flags)}")
     return 0
 
 
@@ -1028,21 +1155,41 @@ def cmd_plan(args):
     ))
     print(f"  CODE   = {code}")
     print(f"  SHA256 = {sha}")
-    nstatus = kv_get(bdir / "manifest.txt", "nve315_status")
-    v95status = kv_get(bdir / "manifest.txt", "oeminfo95_status")
+    mpath = bdir / "manifest.txt"
+    nstatus = kv_get(mpath, "nve315_status")
+    v95status = kv_get(mpath, "oeminfo95_status")
+    m_harmony = kv_get(mpath, "harmony") or prop("hw_sc.build.platform.version") or prop("ro.build.version.harmony")
+    m_display = kv_get(mpath, "display_id") or prop("ro.build.display.id")
+    m_hw_display = kv_get(mpath, "hw_display_id") or prop("ro.huawei.build.display.id")
+    m_base_ver = kv_get(mpath, "product_base_version") or prop("ro.comp.hl.product_base_version")
+    m_region = kv_get(mpath, "firmware_region") or detect_firmware_region(m_harmony, m_display, m_hw_display, m_base_ver)
+    m_oem_allowed = prop("sys.oem_unlock_allowed") or kv_get(mpath, "oem_unlock_allowed")
+    m_is_hos2 = is_harmonyos2(m_harmony, m_display, m_hw_display, m_base_ver)
+    auto_skip98, auto_zh, auto_en = decide_oeminfo98_mode(
+        "auto",
+        oem_unlock_allowed=m_oem_allowed,
+        oeminfo95_status=v95status,
+        region=m_region,
+        is_hos2=m_is_hos2,
+    )
+    pf_txt = bdir / "preflight.txt"
+    untested = pf_txt.exists() and "UNTESTED_MODEL=1" in pf_txt.read_text(encoding="utf-8", errors="replace")
     if nstatus != "OK":
         warn(t(
             "备份记录显示 NVE[315] 原值不可读；apply 时需要加 --accept-nve-unrecoverable。",
             "Backup shows stock NVE[315] is unreadable; pass --accept-nve-unrecoverable to `apply`.",
         ))
-    if v95status == "UNINITIALIZED":
-        warn(t(
-            "若 fastboot 屏幕已显示 FRP Unlock（如欧版 EMUI 9.1 打开 OEM 解锁后），建议 apply 优先加 --skip-oeminfo98（只写 NVE[315]）。",
-            "If fastboot already shows `FRP Unlock` (e.g. EU EMUI 9.1 with OEM unlocking enabled), prefer `apply --skip-oeminfo98` first (writes only NVE[315]).",
-        ))
+    apply_flags = []
+    if untested:
+        apply_flags.append("--allow-untested-write")
+    if nstatus != "OK":
+        apply_flags.append("--accept-nve-unrecoverable")
     print()
-    info(t("下一步：apply（默认写入 NVE[315] 与 OEMINFO[98]；加 --skip-oeminfo98 时只写 NVE[315]）",
-           "Next step: `apply` (writes NVE[315] and OEMINFO[98], or NVE[315] only with --skip-oeminfo98)"))
+    info(t(
+        f"下一步：apply（自动策略 -> {'skip（仅写 NVE[315]）' if auto_skip98 else 'patch（写入 NVE[315] + OEMINFO[98]）'}；{auto_zh}）",
+        f"Next step: `apply` (auto mode -> {'skip (NVE[315] only)' if auto_skip98 else 'patch (NVE[315] + OEMINFO[98])'}; {auto_en})",
+    ))
+    print(f"  {cli_cmd('apply', apply_flags)}")
     return 0
 
 
@@ -1056,20 +1203,37 @@ def cmd_apply(args):
     if not codefile.exists():
         die(t("未找到解锁码。请先运行 plan。", "No unlock code found. Run `plan` first."))
     apply_ok_file = DEV_STATE / "apply.ok"
+    resuming_patch98 = False
     if apply_ok_file.exists():
         prev_skipped98 = kv_get(apply_ok_file, "oeminfo98_skipped") == "1"
-        if prev_skipped98 and not SKIP_OEMINFO98:
+        if prev_skipped98 and OEMINFO98_MODE == "patch":
+            resuming_patch98 = True
             info(t(
                 "上次 apply 仅写入了 NVE[315]（跳过了 OEMINFO 98）；本次将复用 NVE[315] 并补写 OEMINFO 98。",
-                "Previous `apply` wrote only NVE[315] (--skip-oeminfo98); resuming to patch OEMINFO 98 now.",
+                "Previous `apply` wrote only NVE[315] (skipped OEMINFO 98); resuming to patch OEMINFO 98 now.",
             ))
+        elif prev_skipped98:
+            first = apply_ok_file.read_text(encoding="utf-8", errors="replace").splitlines()
+            ok(t(
+                f"apply 已完成 NVE[315] 写入（跳过 OEMINFO 98）：{first[0] if first else ''}",
+                f"`apply` already wrote NVE[315] (skipped OEMINFO 98): {first[0] if first else ''}",
+            ))
+            print(t(
+                f"请先直接运行 unlock：{cli_cmd('unlock')}",
+                f"Run `unlock` first: {cli_cmd('unlock')}",
+            ))
+            print(t(
+                f"若 fastboot 提示 FRP Lock 拒绝，再加 --oeminfo98 patch 补写 OEMINFO[98]：{cli_cmd('apply', ['--oeminfo98', 'patch'])}",
+                f"If fastboot rejects with FRP Lock, patch OEMINFO[98] with: {cli_cmd('apply', ['--oeminfo98', 'patch'])}",
+            ))
+            return 0
         else:
             first = apply_ok_file.read_text(encoding="utf-8", errors="replace").splitlines()
             ok(t(
                 f"apply 已经完成过：{first[0] if first else ''}",
                 f"`apply` already completed: {first[0] if first else ''}",
             ))
-            print(t("如需继续请运行 unlock。", "Run `unlock` to proceed."))
+            print(t(f"如需继续请运行 unlock：{cli_cmd('unlock')}", f"Run `unlock` to proceed: {cli_cmd('unlock')}"))
             return 0
 
     rc, report = run_preflight_saved()
@@ -1093,6 +1257,22 @@ def cmd_apply(args):
             f"备份中的 OEMINFO 95 状态异常（{v95status}），已中止。",
             f"Backup has invalid OEMINFO 95 status ({v95status}); aborted.",
         ))
+    pf_kv = parse_kv(report)
+    pf_harmony = pf_kv.get("harmony", "")
+    pf_display = pf_kv.get("display_id", "")
+    pf_hw_display = pf_kv.get("hw_display_id", "")
+    pf_base_ver = pf_kv.get("product_base_version", "")
+    pf_region = pf_kv.get("firmware_region") or detect_firmware_region(pf_harmony, pf_display, pf_hw_display, pf_base_ver)
+    pf_oem_allowed = pf_kv.get("oem_unlock_allowed", "")
+    pf_is_hos2 = is_harmonyos2(pf_harmony, pf_display, pf_hw_display, pf_base_ver)
+    skip98, mode_reason_zh, mode_reason_en = decide_oeminfo98_mode(
+        OEMINFO98_MODE,
+        oem_unlock_allowed=pf_oem_allowed,
+        oeminfo95_status=v95status,
+        region=pf_region,
+        is_hos2=pf_is_hos2,
+    )
+
     sha98 = kv_get(manifest, "oeminfo98_sha256")
     nstatus = kv_get(manifest, "nve315_status")
     nhex = kv_get(manifest, "nve315_hex")
@@ -1119,7 +1299,7 @@ def cmd_apply(args):
     else:
         nve_mode = "unreadable"
         nve_arg = "-"
-        if not ACCEPT_NVE_UNRECOVERABLE:
+        if not ACCEPT_NVE_UNRECOVERABLE and not resuming_patch98:
             err(t(
                 f"备份记录显示 NVE[315] 原值不可读（非 UTF-8 二进制：{nerr}）。",
                 f"Backup shows stock NVE[315] is unreadable (non-UTF-8 binary: {nerr}).",
@@ -1153,10 +1333,11 @@ def cmd_apply(args):
     if v95status == "UNINITIALIZED":
         print(f"OEMINFO[95]   : {t('未初始化空槽（已核验；请确认 fastboot 屏幕显示 FRP Unlock 且无账号锁）', 'UNINITIALIZED (verified empty slot; confirm fastboot shows FRP Unlock)')}")
     print(f"OEMINFO[98]   : {t('原', 'orig')} sha256={sha98}")
-    if SKIP_OEMINFO98:
+    print(f"                {t('策略', 'mode')}: {OEMINFO98_MODE} -> {'skip' if skip98 else 'patch'} ({t(mode_reason_zh, mode_reason_en)})")
+    if skip98:
         print(t(
-            "                跳过写入（--skip-oeminfo98：仅校验原值哈希，不修改 oeminfo 分区）",
-            "                SKIP WRITE (--skip-oeminfo98: verify backup hash only, leave oeminfo untouched)",
+            "                跳过写入（仅校验原值哈希，不修改 oeminfo 分区；如需改写请用 --oeminfo98 patch）",
+            "                SKIP WRITE (verify backup hash only, leave oeminfo untouched; pass --oeminfo98 patch to override)",
         ))
     else:
         print(t(
@@ -1168,7 +1349,7 @@ def cmd_apply(args):
     else:
         print(f"{t('NVE[315] 原值 ', 'NVE[315] orig ')}: {nve_arg}")
     print("==========================================")
-    if SKIP_OEMINFO98:
+    if skip98:
         print(t(
             "注意：解锁成功后会清空设备数据；此步骤只改 NVE[315]，不动 OEMINFO[98]。",
             "Note: unlocking later will wipe all user data; this step only writes NVE[315] and leaves OEMINFO[98] untouched.",
@@ -1185,7 +1366,7 @@ def cmd_apply(args):
         "Writing (consumes this boot's single injection) ...",
     ))
     write_args = [sha, sha98, nve_mode, nve_arg]
-    if SKIP_OEMINFO98:
+    if skip98:
         write_args.append("skip98")
     if v95status == "UNINITIALIZED":
         write_args.append("allow_uninit95")
@@ -1206,11 +1387,11 @@ def cmd_apply(args):
                 "NVE[315] was written, but OEMINFO[98] was not.",
             ))
             warn(t(
-                "请重启设备后重新运行 apply；它会识别 NVE 已是目标值并只补写 OEMINFO[98]。",
-                "Reboot and re-run `apply`; it will detect NVE[315] already matches and only finish OEMINFO[98].",
+                "请重启设备后重新运行 apply --oeminfo98 patch；它会识别 NVE 已是目标值并只补写 OEMINFO[98]。",
+                "Reboot and re-run `apply --oeminfo98 patch`; it will detect NVE[315] already matches and only finish OEMINFO[98].",
             ))
         return 1
-    expected_98_marker = "OEMINFO98_WRITE=SKIPPED" if SKIP_OEMINFO98 else "OEMINFO98_WRITE=OK"
+    expected_98_marker = "OEMINFO98_WRITE=SKIPPED" if skip98 else "OEMINFO98_WRITE=OK"
     if "NVE315_WRITE=OK" not in out_lines or expected_98_marker not in out_lines:
         err(t(
             "apply 输出缺少写入成功标记，已按失败处理。",
@@ -1225,13 +1406,14 @@ def cmd_apply(args):
         f"code_sha256={sha}",
         f"oeminfo95_status={v95status}",
         f"oeminfo98_before_sha256={sha98}",
-        f"oeminfo98_skipped={'1' if SKIP_OEMINFO98 else '0'}",
+        f"oeminfo98_skipped={'1' if skip98 else '0'}",
+        f"oeminfo98_mode={OEMINFO98_MODE}",
         f"nve315_backup_status={nstatus}",
     ]) + "\n", 0o600)
-    if SKIP_OEMINFO98:
+    if skip98:
         ok(t(
-            "apply 成功：NVE[315] 已写入并回读校验（OEMINFO[98] 已按要求跳过）。",
-            "`apply` succeeded: NVE[315] written and verified (OEMINFO[98] skipped as requested).",
+            "apply 成功：NVE[315] 已写入并回读校验（OEMINFO[98] 未改动）。",
+            "`apply` succeeded: NVE[315] written and verified (OEMINFO[98] untouched).",
         ))
     else:
         ok(t(
@@ -1240,7 +1422,7 @@ def cmd_apply(args):
         ))
     print()
     info(t("下一步：unlock（重启到 fastboot 并执行 oem unlock）", "Next step: `unlock` (reboot to fastboot and run `oem unlock`)"))
-    print("  python scripts/m5-unlock.py unlock")
+    print(f"  {cli_cmd('unlock')}")
     return 0
 
 
@@ -1379,10 +1561,40 @@ def cmd_unlock(args):
         ))
     elif bl_reject or re.search(r"FAILED|error", text, re.I):
         err(t("fastboot oem unlock 返回失败。", "`fastboot oem unlock` failed."))
-        err(t(
-            "不要连续重试：错误次数过多会触发 30 秒重启锁定。请检查 apply 输出与备份后再决定下一步。",
-            "Do NOT spam retries (too many wrong tries trigger a 30s reboot guard). Inspect `apply` output and backups first.",
-        ))
+        apply_ok_file = DEV_STATE / "apply.ok"
+        apply_skipped98 = kv_get(apply_ok_file, "oeminfo98_skipped") == "1"
+        is_phone_finder = bool(re.search(r"Phone finder", text, re.I))
+        is_pw_fail = bool(re.search(r"check password failed", text, re.I))
+        is_frp_block = (
+            bool(re.search(r"Command not allowed|not allowed|frp", text, re.I))
+            and not is_phone_finder
+            and not is_pw_fail
+        )
+        if apply_skipped98 and is_frp_block:
+            pf_file = DEV_STATE / "preflight.txt"
+            pf_untested = pf_file.exists() and "UNTESTED_MODEL=1" in pf_file.read_text(encoding="utf-8", errors="replace")
+            patch_flags = ["--oeminfo98", "patch"]
+            if pf_untested:
+                patch_flags.append("--allow-untested-write")
+            warn(t(
+                "本次拒绝属于 FRP Lock 门控（上一步 apply 仅写入了 NVE[315]、未改动 OEMINFO[98]）。",
+                "This rejection is the FRP Lock gate (your previous `apply` wrote only NVE[315] and left OEMINFO[98] untouched).",
+            ))
+            warn(t(
+                "可先执行 `fastboot reboot` 开机：若开发者选项中有“OEM 解锁”开关，请开启后再运行 unlock；",
+                "Run `fastboot reboot` to boot Android: if 'OEM unlocking' is visible in Developer options, turn it on and re-run `unlock`;",
+            ))
+            warn(t(
+                "若无该开关或仍显示 FRP Lock，开机后直接补写 OEMINFO[98]（自动复用已写入的 NVE[315]，无需重做 backup/plan）：",
+                "if no such toggle exists or fastboot still shows FRP Lock, patch OEMINFO[98] after booting (reuses NVE[315], no need to redo backup/plan):",
+            ))
+            print(f"  {cli_cmd('apply', patch_flags)}")
+            print(f"  {cli_cmd('unlock')}")
+        else:
+            err(t(
+                "不要连续重试：错误次数过多会触发 30 秒重启锁定。请检查 apply 输出与备份后再决定下一步。",
+                "Do NOT spam retries (too many wrong tries trigger a 30s reboot guard). Inspect `apply` output and backups first.",
+            ))
         return 1
     elif rc != 0:
         err(t(
@@ -1623,8 +1835,8 @@ def build_parser():
     p = argparse.ArgumentParser(
         prog="m5-unlock.py",
         description=t(
-            "M5 Unlock — 华为平板 M5（麒麟 960）免拆机 Bootloader 解锁工具（Windows/Linux/macOS 纯 Python 主控）",
-            "M5 Unlock — No-disassembly bootloader unlock tool for Huawei MediaPad M5 (Kirin 960), cross-platform Python 3",
+            "M5 Unlock — 麒麟 960（hi3660）华为设备免拆机 Bootloader 解锁工具（Windows/Linux/macOS 纯 Python 主控）",
+            "M5 Unlock — No-disassembly bootloader unlock tool for Kirin 960 (hi3660) Huawei devices (cross-platform Python 3)",
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=t(
@@ -1670,15 +1882,18 @@ def build_parser():
                    help=t("允许对未实测的麒麟 960 机型运行 apply（高风险）", "Allow `apply` writes on untested Kirin 960 models (high risk)"))
     p.add_argument("--accept-nve-unrecoverable", action="store_true",
                    help=t("接受 NVE[315] 原值为非 UTF-8、无法备份/恢复", "Acknowledge stock NVE[315] is non-UTF-8 and unrecoverable"))
+    p.add_argument("--oeminfo98", choices=["auto", "skip", "patch"], default=None,
+                   help=t("OEMINFO[98] 处理模式：auto（默认，海外 EMUI 9.1 / 已开 OEM 解锁自动跳过，国行自动写入）、skip（仅写 NVE[315]）、patch（强制写入 NVE[315] + OEMINFO[98]）",
+                          "OEMINFO[98] mode: auto (default: skip on overseas EMUI 9.1 / OEM-unlock-enabled devices, patch on CN firmware), skip (NVE[315] only), or patch (NVE[315] + OEMINFO[98])"))
     p.add_argument("--skip-oeminfo98", action="store_true",
-                   help=t("apply 时跳过写入 OEMINFO[98]（适用于 fastboot 已显示 FRP Unlock 的设备，仅写 NVE[315]）",
-                          "Skip patching OEMINFO[98] during `apply` (only write NVE[315]; for devices already showing FRP Unlock in fastboot)"))
+                   help=t("兼容别名，等价于 --oeminfo98 skip（仅写 NVE[315]，不动 OEMINFO[98]）",
+                          "Compatibility alias for --oeminfo98 skip (write NVE[315] only, leave OEMINFO[98] untouched)"))
     return p
 
 
 def main(argv=None):
     global ADB_BIN, FB_BIN, ADB_SERIAL, STATE_DIR, TMP_DIR, UI_LANG
-    global ASSUME_YES, ALLOW_UNTESTED, ALLOW_UNTESTED_WRITE, ACCEPT_NVE_UNRECOVERABLE, SKIP_OEMINFO98
+    global ASSUME_YES, ALLOW_UNTESTED, ALLOW_UNTESTED_WRITE, ACCEPT_NVE_UNRECOVERABLE, OEMINFO98_MODE
     pre_lang = _preparse_lang(argv)
     UI_LANG = detect_lang(None if pre_lang in (None, "auto") else pre_lang)
     parser = build_parser()
@@ -1696,7 +1911,12 @@ def main(argv=None):
     ALLOW_UNTESTED = args.allow_untested or args.allow_untested_write
     ALLOW_UNTESTED_WRITE = args.allow_untested_write
     ACCEPT_NVE_UNRECOVERABLE = args.accept_nve_unrecoverable
-    SKIP_OEMINFO98 = args.skip_oeminfo98
+    if args.skip_oeminfo98 and args.oeminfo98 == "patch":
+        die(t(
+            "--skip-oeminfo98 与 --oeminfo98 patch 冲突，请只保留一个。",
+            "--skip-oeminfo98 conflicts with --oeminfo98 patch; specify only one.",
+        ))
+    OEMINFO98_MODE = "skip" if args.skip_oeminfo98 else (args.oeminfo98 or "auto")
     if args.state_dir:
         STATE_DIR = Path(args.state_dir).expanduser()
     else:

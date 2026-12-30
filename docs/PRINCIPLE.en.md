@@ -14,7 +14,7 @@ Static analysis of `SHT-AL09` HOS 2.0.0.230 `FASTBOOT2.bin` shows three sequenti
    - Reads `OEMINFO 95` (Find My Phone / account state). Any non-zero value is rejected immediately (`Necessary to disable Phone finder!`).
    - Reads `OEMINFO 98` (512-byte block) and compares the first 4 bytes against `"PRF\0"` (`50 52 46 00`).
    - If the header matches `"PRF\0"`, fastboot checks the `frp` partition (which blocks unlock unless OEM unlocking was toggled on). If it does **not** match `"PRF\0"`, the gate passes directly.
-   - On EU EMUI 9.1 devices where Developer options exposes **OEM unlocking**, enabling it causes fastboot to already display `FRP Unlock`, allowing `--skip-oeminfo98` so `OEMINFO 98` is never touched.
+   - On EU/Global EMUI 9.1 devices where Developer options exposes **OEM unlocking**, enabling it causes fastboot to already display `FRP Unlock`; `apply` automatically skips `OEMINFO 98` on these devices (and can still resume with `--oeminfo98 patch` if `unlock` ever hits `FRP Lock`).
    - `OEMINFO 95` is read-only verified by this tool; there is no code path that writes `OEMINFO 95`.
 2. **Gate 2 — Unlock Code Verification**:
    - Requires a 16-character ASCII unlock code.
@@ -52,7 +52,7 @@ On stock Android 9 Kirin 960 firmware (security patch `< 2024-06-01`), the devic
 Every write entry point enforces `requireOeminfo95Zero()` first (allowing only all-zero `00000000` or a triple-verified `UNINITIALIZED` slot):
 
 1. Write `NVE[315] = SHA256(code)` (32 bytes, UTF-8 safe) and verify byte-exact readback.
-2. Unless `--skip-oeminfo98` is passed, patch only the first 4 bytes of `OEMINFO[98]` to `"FRP\0"` (preserving the remaining 508 bytes verbatim) and verify readback.
+2. In `patch` mode (auto-selected on CN HarmonyOS 2.0 / `C00` EMUI 9.1, or forced via `--oeminfo98 patch`), patch only the first 4 bytes of `OEMINFO[98]` to `"FRP\0"` (preserving the remaining 508 bytes verbatim) and verify readback. In `skip` mode (auto-selected on overseas EMUI 9.1 / OEM-unlock-enabled devices), `OEMINFO[98]` is read-only hash-verified and left untouched.
 3. Run standard `fastboot oem unlock <code>` and confirm on the device screen.
 
 ---

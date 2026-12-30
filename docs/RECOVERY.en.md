@@ -4,7 +4,7 @@
 
 [简体中文](RECOVERY.md) · [README](../README.en.md)
 
-The unlock writes touch only `NVE[315]` and (unless `--skip-oeminfo98` is used) `OEMINFO[98]`. However, if the temporary global setting used during the run is not cleaned before rebooting, the device can hang at the boot animation. Both device-side and host-side code clean and verify it automatically; use this guide if you ever need manual recovery.
+The unlock writes touch only `NVE[315]` and (when patching `OEMINFO[98]` on CN/FRP-locked firmware) `OEMINFO[98]`. However, if the temporary global setting used during the run is not cleaned before rebooting, the device can hang at the boot animation. Both device-side and host-side code clean and verify it automatically; use this guide if you ever need manual recovery.
 
 > Quick triage:
 > - **Boot animation hang**: Usually leftover global setting; check whether `adb devices` still responds.
