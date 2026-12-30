@@ -9,8 +9,9 @@
 | **SHT-AL09（M5 8.4" LTE）** + HarmonyOS 2.0.0.230 原厂 | hi3660 | ✅ 端到端实测成功（2026-10-26） | 解锁码生成、注入、HAL 写 NVE[315]/OEMINFO[98]、`fastboot oem unlock` 全流程通过；重建版仓库代码与最小两步写入已由同系 `SHT-W09` 社区复核 |
 | **SHT-W09（M5 8.4" WiFi）** + HarmonyOS 2.0 原厂 | hi3660 | ✅ 社区端到端实测成功（2026-12） | 全新未解锁设备直接用本仓库 Windows 纯 Python 脚本 + `prebuilt/m5unlock.dex` 一次解锁成功；已纳入脚本默认白名单 |
 | **CMR-AL09（M5 10.8" LTE）** + 欧版 C432 EMUI 9.1.0.343 原厂 | hi3660 | ✅ 社区端到端实测成功（2026-12，[#1](https://github.com/leyudo/M5-unlock/issues/1)） | 开发者选项开启 OEM 解锁后 fastboot 原生显示 `FRP Unlock`；Windows 端用 `--skip-oeminfo98`（零改动 `OEMINFO[98]`，仅写 `NVE[315]`）一次解锁成功；已纳入脚本默认白名单 |
+| **CMR-W09（M5 10.8" WiFi）** + 欧版 C432 EMUI 9.1.0.381 原厂 | hi3660 | ✅ 社区端到端实测成功（2026-12，[XDA](https://xdaforums.com/t/4814879/)） | `HWCMR09` / `C432` 底座，`OEMINFO 95` 为已核验未初始化空槽，fastboot 原生显示 `FRP Unlock`；Linux 端用 `--skip-oeminfo98`（仅写 `NVE[315]`）一次解锁成功；已纳入脚本默认白名单 |
 | **VTR-AL00（华为 P10 国行）** + EMUI 9.1.0.228/231 原厂 | hi3660 | ✅ 社区端到端实测成功（2026-12，[#2](https://github.com/leyudo/M5-unlock/issues/2)） | `HWVTR` / `C00` 底座，`OEMINFO 95` 全零，macOS 端默认两步写入（`NVE[315]` + `OEMINFO[98]`）一次解锁成功；已纳入脚本默认白名单 |
-| SHT-AL09 / SHT-W09（EMUI 9.1）与 CMR-W09 等其他 M5 型号 | hi3660 | ⚠️ 未实测 | 机制同为 Android 9 / hi3660；请先跑 `preflight` / `backup --allow-untested` 并回报 |
+| SHT-AL09 / SHT-W09（EMUI 9.1）与 M5 Pro（CMR-AL19）等其他 M5 型号 | hi3660 | ⚠️ 未实测 | 机制同为 Android 9 / hi3660；请先跑 `preflight` / `backup --allow-untested` 并回报 |
 | Mate 9 / P10 其他子型号 / 荣耀 9（麒麟 960） | hi3660 | ⚠️ 未实测 | 分区名、OEMINFO 布局、fastboot 版本可能不同，请只读检测 |
 | 麒麟 710（如荣耀 8X） | hi6260 等 | ❌ 不支持 | 平台不同，脚本按 `ro.board.platform != hi3660` 直接拦截 |
 | 麒麟 970 / 980 等 | 非 hi3660 | ❌ 不支持 | 同上 |
@@ -22,7 +23,7 @@
 
 `python3 scripts/m5-unlock.py preflight` 纯 adb 只读检查以下项目（不注入、不写设备）：
 
-1. `ro.product.device` / `ro.product.model` / `ro.build.display.id` / `ro.build.version.emui` / `hw_sc.build.platform.version`：识别是否已实测白名单底座——原厂 M5 8.4"（`HWSHT` + `SHT-AL09` / `SHT-W09`）+ HarmonyOS 2.0、M5 10.8"（`HWCMR09` + `CMR-AL09`）+ EMUI 9.1，或华为 P10（`HWVTR` + `VTR-AL00`）+ EMUI 9.1；其余机型或版本会标为未实测（`UNTESTED_MODEL=1`），需手动传 `--allow-untested` / `--allow-untested-write`。
+1. `ro.product.device` / `ro.product.model` / `ro.build.display.id` / `ro.build.version.emui` / `hw_sc.build.platform.version`：识别是否已实测白名单底座——原厂 M5 8.4"（`HWSHT` + `SHT-AL09` / `SHT-W09`）+ HarmonyOS 2.0、M5 10.8"（`HWCMR09` + `CMR-AL09` / `CMR-W09`）+ EMUI 9.1，或华为 P10（`HWVTR` + `VTR-AL00`）+ EMUI 9.1；其余机型或版本会标为未实测（`UNTESTED_MODEL=1`），需手动传 `--allow-untested` / `--allow-untested-write`。
 2. `ro.board.platform == hi3660`：只放行麒麟 960。
 3. `ro.build.version.sdk <= 28` 且 `ro.build.version.release` 主版本 <= 9：拦截 EMUI 10+ / HarmonyOS 3+ / Android 10+。
 4. `ro.build.version.security_patch < 2024-06-01`：补丁日期过新直接拒绝。**注意**：华为会 backport 安全补丁，补丁日期不是“漏洞存在”的充分条件；日期新不等于一定修了，日期旧也不保证没被厂商回移修复。真正的验证只有注入本身，所以其他机型默认只允许只读预检。

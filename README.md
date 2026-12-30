@@ -17,8 +17,9 @@
 | **MediaPad M5 8.4" LTE (`SHT-AL09`)** | 国行 HarmonyOS 2.0.0.230 | Linux | 默认两步（`NVE[315]` + `OEMINFO[98]`） | ✅ 实测通过（默认白名单） |
 | **MediaPad M5 8.4" WiFi (`SHT-W09`)** | 国行 HarmonyOS 2.0 | Windows | 默认两步 | ✅ 实测通过（默认白名单） |
 | **MediaPad M5 10.8" LTE (`CMR-AL09`)** | 欧版 C432 EMUI 9.1.0.343 | Windows | `--skip-oeminfo98`（[#1](https://github.com/leyudo/M5-unlock/issues/1)） | ✅ 实测通过（默认白名单） |
+| **MediaPad M5 10.8" WiFi (`CMR-W09`)** | 欧版 C432 EMUI 9.1.0.381 | Linux | `--skip-oeminfo98`（[XDA](https://xdaforums.com/t/4814879/)） | ✅ 实测通过（默认白名单） |
 | **华为 P10 (`VTR-AL00` / `HWVTR`)** | 国行 EMUI 9.1.0.228 / 231 | macOS | 默认两步（[#2](https://github.com/leyudo/M5-unlock/issues/2)） | ✅ 实测通过（默认白名单） |
-| 其他麒麟 960 / Android 9 机型（`CMR-W09`、M5 EMUI 9.1、Mate 9、P10 海外版/Plus、荣耀 9 等） | `hi3660` + SDK 28 | — | 需先跑只读检测 | ⚠️ 未实测（默认仅只读） |
+| 其他麒麟 960 / Android 9 机型（M5 Pro `CMR-AL19`、M5 8.4" EMUI 9.1、Mate 9、P10 海外版/Plus、荣耀 9 等） | `hi3660` + SDK 28 | — | 需先跑只读检测 | ⚠️ 未实测（默认仅只读） |
 | 麒麟 710 / 970 / 980、Android 10+ / EMUI 10+ / HOS 3+、安全补丁 ≥ 2024-06 | — | — | — | ❌ 不支持（自动拦截） |
 
 > 未在白名单内的麒麟 960 机型：`preflight` 可直接只读运行；`backup` 需加 `--allow-untested`，`apply` 需加 `--allow-untested-write` 风险自担。
@@ -141,6 +142,6 @@ M5-unlock/
 
 ## 致谢、免责声明与许可
 
-- 感谢社区用户在 `SHT-W09`（Windows）、欧版 `CMR-AL09`（[#1](https://github.com/leyudo/M5-unlock/issues/1)）与华为 P10 `VTR-AL00`（[#2](https://github.com/leyudo/M5-unlock/issues/2)，macOS）上的实机复核反馈。
+- 感谢社区用户在 `SHT-W09`（Windows）、欧版 `CMR-AL09`（[#1](https://github.com/leyudo/M5-unlock/issues/1)，Windows）、欧版 `CMR-W09`（[XDA](https://xdaforums.com/t/4814879/)，Linux）与华为 P10 `VTR-AL00`（[#2](https://github.com/leyudo/M5-unlock/issues/2)，macOS）上的实机复核反馈。
 - **免责声明**：本项目仅供设备所有者对自己合法持有的设备进行研究、备份与互操作，不包含任何华为专有二进制、固件或密钥，使用风险由使用者自行承担。
 - **许可证**：采用 **MIT + No Capture License 1.1（MITNC-1.1，source-available）**，SPDX `LicenseRef-MITNC-1.1`，全文见 [LICENSE](LICENSE)。对非 Excluded Party 保留 MIT 式使用、修改与分发自由，不兼容 GPL/AGPL。

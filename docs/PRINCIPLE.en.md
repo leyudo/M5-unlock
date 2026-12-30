@@ -2,7 +2,7 @@
 
 [简体中文](PRINCIPLE.md) · [README](../README.en.md)
 
-This document summarizes the bootloader verification chain and HAL interaction observed on Kirin 960 (`hi3660`) Android 9-based Huawei firmware, initially reverse-engineered on `SHT-AL09` (HarmonyOS 2.0.0.230) and later verified end-to-end across `SHT-W09` (HarmonyOS 2.0), EU `CMR-AL09` (EMUI 9.1.0.343), and Huawei P10 `VTR-AL00` (EMUI 9.1.0.228/231).
+This document summarizes the bootloader verification chain and HAL interaction observed on Kirin 960 (`hi3660`) Android 9-based Huawei firmware, initially reverse-engineered on `SHT-AL09` (HarmonyOS 2.0.0.230) and later verified end-to-end across `SHT-W09` (HarmonyOS 2.0), EU `CMR-AL09` (EMUI 9.1.0.343), EU `CMR-W09` (EMUI 9.1.0.381), and Huawei P10 `VTR-AL00` (EMUI 9.1.0.228/231).
 
 ---
 
@@ -63,5 +63,6 @@ Every write entry point enforces `requireOeminfo95Zero()` first (allowing only a
   - `SHT-AL09` (M5 8.4" LTE, CN HarmonyOS 2.0.0.230, Linux)
   - `SHT-W09` (M5 8.4" WiFi, CN HarmonyOS 2.0, Windows)
   - `CMR-AL09` (M5 10.8" LTE, EU C432 EMUI 9.1.0.343, Windows + `--skip-oeminfo98` + `UNINITIALIZED` `OEMINFO 95`)
+  - `CMR-W09` (M5 10.8" WiFi, EU C432 EMUI 9.1.0.381, Linux + `--skip-oeminfo98` + `UNINITIALIZED` `OEMINFO 95`)
   - `VTR-AL00` (Huawei P10 CN, EMUI 9.1.0.228/231, macOS, default two-step write)
-- **Remaining untested boundary**: Other Kirin 960 Android 9 devices (e.g. `CMR-W09`, Mate 9, EU/Global P10 / P10 Plus, Honor 9, Honor 8 Pro) are gated behind `--allow-untested` / `--allow-untested-write` until community read-only checks and end-to-end runs confirm their HAL and partition layouts.
+- **Remaining untested boundary**: Other Kirin 960 Android 9 devices (e.g. M5 Pro `CMR-AL19`, Mate 9, EU/Global P10 / P10 Plus, Honor 9, Honor 8 Pro) are gated behind `--allow-untested` / `--allow-untested-write` until community read-only checks and end-to-end runs confirm their HAL and partition layouts.

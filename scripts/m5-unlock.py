@@ -746,7 +746,7 @@ def do_preflight():
             f"tested_model=yes ({model} / HWSHT, 端到端实测系列 HarmonyOS 2.0)",
             f"tested_model=yes ({model} / HWSHT, end-to-end tested on HarmonyOS 2.0)",
         ))
-    elif device == "HWCMR09" and model == "CMR-AL09" and is_emui91:
+    elif device == "HWCMR09" and model in ("CMR-AL09", "CMR-W09") and is_emui91:
         lines.append(t(
             f"tested_model=yes ({model} / HWCMR09, 端到端实测 EMUI 9.1)",
             f"tested_model=yes ({model} / HWCMR09, end-to-end tested on EMUI 9.1)",
@@ -758,8 +758,8 @@ def do_preflight():
         ))
     else:
         lines.append(t(
-            "tested_model=no (仅原厂 SHT-AL09 / SHT-W09 + HarmonyOS 2.0 及 CMR-AL09 / VTR-AL00 + EMUI 9.1 实测；其余机型或版本属于未实测范围)",
-            "tested_model=no (only stock SHT-AL09 / SHT-W09 on HarmonyOS 2.0 and CMR-AL09 / VTR-AL00 on EMUI 9.1 are tested; other models/versions are untested)",
+            "tested_model=no (仅原厂 SHT-AL09 / SHT-W09 + HarmonyOS 2.0 及 CMR-AL09 / CMR-W09 / VTR-AL00 + EMUI 9.1 实测；其余机型或版本属于未实测范围)",
+            "tested_model=no (only stock SHT-AL09 / SHT-W09 on HarmonyOS 2.0 and CMR-AL09 / CMR-W09 / VTR-AL00 on EMUI 9.1 are tested; other models/versions are untested)",
         ))
         untested = True
 

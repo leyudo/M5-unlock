@@ -17,8 +17,9 @@ See [docs/COMPATIBILITY.en.md](docs/COMPATIBILITY.en.md) for full eligibility ch
 | **MediaPad M5 8.4" LTE (`SHT-AL09`)** | CN HarmonyOS 2.0.0.230 | Linux | Default two-step (`NVE[315]` + `OEMINFO[98]`) | ✅ Verified (whitelisted) |
 | **MediaPad M5 8.4" WiFi (`SHT-W09`)** | CN HarmonyOS 2.0 | Windows | Default two-step | ✅ Verified (whitelisted) |
 | **MediaPad M5 10.8" LTE (`CMR-AL09`)** | EU C432 EMUI 9.1.0.343 | Windows | `--skip-oeminfo98` ([#1](https://github.com/leyudo/M5-unlock/issues/1)) | ✅ Verified (whitelisted) |
+| **MediaPad M5 10.8" WiFi (`CMR-W09`)** | EU C432 EMUI 9.1.0.381 | Linux | `--skip-oeminfo98` ([XDA](https://xdaforums.com/t/4814879/)) | ✅ Verified (whitelisted) |
 | **Huawei P10 (`VTR-AL00` / `HWVTR`)** | CN EMUI 9.1.0.228 / 231 | macOS | Default two-step ([#2](https://github.com/leyudo/M5-unlock/issues/2)) | ✅ Verified (whitelisted) |
-| Other Kirin 960 / Android 9 models (`CMR-W09`, M5 EMUI 9.1, Mate 9, EU/Global P10 / P10 Plus, Honor 9, etc.) | `hi3660` + SDK 28 | — | Read-only checks first | ⚠️ Untested (read-only by default) |
+| Other Kirin 960 / Android 9 models (M5 Pro `CMR-AL19`, M5 8.4" EMUI 9.1, Mate 9, EU/Global P10 / P10 Plus, Honor 9, etc.) | `hi3660` + SDK 28 | — | Read-only checks first | ⚠️ Untested (read-only by default) |
 | Kirin 710 / 970 / 980, Android 10+ / EMUI 10+ / HOS 3+, security patch >= 2024-06 | — | — | — | ❌ Unsupported (blocked) |
 
 > For untested Kirin 960 models: `preflight` runs read-only without extra flags; `backup` requires `--allow-untested`, and `apply` requires `--allow-untested-write` at your own risk.
@@ -141,6 +142,6 @@ To rebuild `m5unlock.dex` after modifying Java source, run `python3 scripts/buil
 
 ## Credits, Disclaimer & License
 
-- Thanks to community testers who verified `SHT-W09` (Windows), EU `CMR-AL09` ([#1](https://github.com/leyudo/M5-unlock/issues/1)), and Huawei P10 `VTR-AL00` ([#2](https://github.com/leyudo/M5-unlock/issues/2), macOS).
+- Thanks to community testers who verified `SHT-W09` (Windows), EU `CMR-AL09` ([#1](https://github.com/leyudo/M5-unlock/issues/1), Windows), EU `CMR-W09` ([XDA](https://xdaforums.com/t/4814879/), Linux), and Huawei P10 `VTR-AL00` ([#2](https://github.com/leyudo/M5-unlock/issues/2), macOS).
 - **Disclaimer**: For device owners researching, backing up, and servicing their own hardware only. Contains no Huawei proprietary binaries, firmware, or keys. Use at your own risk.
 - **License**: **MIT + No Capture License 1.1 (MITNC-1.1, source-available)**, SPDX `LicenseRef-MITNC-1.1`; see [LICENSE](LICENSE). MIT-style rights apply to all non-Excluded Parties; incompatible with GPL/AGPL.
